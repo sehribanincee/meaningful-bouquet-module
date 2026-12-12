@@ -696,6 +696,12 @@ export function generateGreetingCardDraft(
   return body.trim();
 }
 
+function capitalizeFirstTr(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return '';
+  return trimmed.charAt(0).toLocaleUpperCase('tr-TR') + trimmed.slice(1);
+}
+
 export function transformGreetingCard(
   text: string,
   action: 'shorter' | 'more_emotional' | 'regenerate',
@@ -712,74 +718,190 @@ export function transformGreetingCard(
           .map((p) => p.flower.name)
           .join(' ve ')
       : 'bu buket';
-  const purpose = intent.purpose || 'jest';
+  const purpose = intent.purpose || 'Sadece İçten Kutlama';
+  const purposeLower = purpose.toLocaleLowerCase('tr-TR');
   const tone = intent.cardTone || 'Samimi';
   const note = intent.cardSpecialNote?.trim();
 
   if (action === 'regenerate') {
-    const poolByPurpose: Record<string, string[]> = {
+    const poolsByPurpose: Record<string, string[]> = {
       Cenaze: [
         `${nameLead}bu zor günde kalbim seninle; ${flowerBit} ile saygı ve sevgimi bırakıyorum.`,
         `${nameLead}derin üzüntünü paylaşıyor, ${flowerBit} eşliğinde yanındayım.`,
         `${nameLead}sözcüklerin yetmediği yerde ${flowerBit} ile sessizce yanında duruyorum.`,
         `${nameLead}acını paylaşıyor, güzel anılarla yanında olduğumu bilmeni istiyorum.`,
+        `${nameLead}başın sağ olsun; ${flowerBit} ile saygılarımı ve desteğimi iletiyorum.`,
+        `${nameLead}bu hüzünlü günde aklım ve kalbim seninle.`,
+        `${nameLead}yaşadığın kayıp için çok üzgünüm; ${flowerBit} ile yanındayım.`,
+        `${nameLead}sessiz bir saygı ve içten bir dayanışma için ${flowerBit} gönderiyorum.`,
+        `${nameLead}acıların paylaşıldıkça hafiflediğine inanıyor, her an yanında olduğumu hatırlatıyorum.`,
+        `${nameLead}güzel anıların yaşatacağı teselliyle başın sağ olsun.`,
+        `${nameLead}bu zor zamanda yalnız olmadığını bilmeni isterim; saygılarımla.`,
+        `${nameLead}${flowerBit} ile huzur ve sabır dileklerimi bırakıyorum.`,
+        `${nameLead}üzüntünü içtenlikle paylaşıyor, ihtiyacın olan her anda yanında duruyorum.`,
+        `${nameLead}anısına duyduğum saygıyla ${flowerBit} seçtim; başın sağ olsun.`,
+        `${nameLead}kelimelerin ağırlaştığı bu anda ${flowerBit} ile yanındayım.`,
+        `${nameLead}kalbim seninle atıyor; sabır ve metanet diliyorum.`,
+        `${nameLead}bıraktığı izlerin hiç silinmeyeceği inancıyla acını paylaşıyorum.`,
+        `${nameLead}${flowerBit} eşliğinde en içten taziyelerimi sunuyorum.`,
+        `${nameLead}bugün ve yarın yanında olduğumu bilmeni isterim.`,
+        `${nameLead}saygı, sevgi ve derin bir üzüntüyle başın sağ olsun.`,
       ],
       Özür: [
         `${nameLead}kırdıysam gerçekten üzgünüm; ${flowerBit} içtenliğimin küçük bir ifadesi.`,
         `${nameLead}gönlünü yeniden kazanmak isterim, bu buket samimi bir özür niyetiyle geldi.`,
         `${nameLead}hatamın farkındayım; ${flowerBit} ile sana içten bir selam göndermek istedim.`,
         `${nameLead}aramızdaki sıcaklığı korumak istiyorum, içtenlikle özür dilerim.`,
+        `${nameLead}seni üzdüğüm için çok pişmanım; affına sığınıyorum.`,
+        `${nameLead}sözlerimle incittiysem ${flowerBit} gönlünü alsın isterim.`,
+        `${nameLead}değerin benim için çok büyük; yaptığım yanlış için özür dilerim.`,
+        `${nameLead}aramızdaki bağı yeniden yumuşatmak için ${flowerBit} seçtim.`,
+        `${nameLead}dikkatsizliğim için üzgünüm; samimiyetimi kabul etmeni dilerim.`,
+        `${nameLead}birlikte kurduğumuz güzellikler hatırına özür dilerim.`,
+        `${nameLead}seni kırmak hiç istemezdim; ${flowerBit} ile gönlünü almak istiyorum.`,
+        `${nameLead}hatamı telafi etmek için buradayım; çok üzgünüm.`,
+        `${nameLead}içten bir özür ve sıcak bir tebessüm umuduyla ${flowerBit} gönderiyorum.`,
+        `${nameLead}kırgınlıkların aramızda yer etmesini istemiyorum; özür dilerim.`,
+        `${nameLead}duygularını incittiysem gerçekten üzgünüm, affını diliyorum.`,
+        `${nameLead}${flowerBit} ile mahcubiyetimi ve iyi niyetimi paylaşıyorum.`,
+        `${nameLead}anlayışına sığınıyor, içtenlikle özür diliyorum.`,
+        `${nameLead}seninle aramızdaki huzur benim için her şeyden önemli; üzgünüm.`,
+        `${nameLead}küçük bir adımla da olsa gönlünü almak istedim; özür dilerim.`,
+        `${nameLead}tüm samimiyetimle özür diler, yeniden gülümsemeni umarım.`,
       ],
       'Doğum Günü': [
         `${nameLead}yeni yaşında yüzünden gülümseme eksik olmasın; iyi ki doğdun!`,
         `${nameLead}${flowerBit} kadar taze ve umut dolu bir yaş dilerim, iyi ki varsın!`,
         `${nameLead}hayatının her yeni sayfası sana mutluluk getirsin, doğum günün kutlu olsun!`,
         `${nameLead}bugün senin günün; ${flowerBit} ile nice güzel yaşlara!`,
+        `${nameLead}yeni yaşın sağlık, huzur ve bolca neşe getirsin; iyi ki doğdun!`,
+        `${nameLead}dilediğin tüm güzelliklerin kapını çalacağı bir yıl olsun!`,
+        `${nameLead}varlığın hayatımıza ışık katıyor; doğum günün kutlu olsun!`,
+        `${nameLead}${flowerBit} gibi içini ısıtan sürprizlerle dolu bir yaş dilerim!`,
+        `${nameLead}yeni yaşında hayallerine bir adım daha yaklaşmanı dilerim!`,
+        `${nameLead}iyi ki doğdun, iyi ki hayatımızdasın; nice mutlu yıllara!`,
+        `${nameLead}her günü keyifli ve anlamlı bir yeni yaş dilerim!`,
+        `${nameLead}bugün senin için ${flowerBit} seçtim; mutluluğun daim olsun!`,
+        `${nameLead}yeni yaşında kalbinden geçen tüm dilekler gerçek olsun!`,
+        `${nameLead}sağlıklı, dingin ve neşe dolu nice yaşlara!`,
+        `${nameLead}doğum günün kutlu olsun; yeni yaşın sana çok yakışsın!`,
+        `${nameLead}güzel anıların çoğalacağı harika bir yıl dilerim!`,
+        `${nameLead}${flowerBit} eşliğinde en sıcak doğum günü dileklerimi gönderiyorum!`,
+        `${nameLead}yeni yaşında enerjin ve umudun hiç eksilmesin!`,
+        `${nameLead}iyi ki doğdun; her yeni günün bir öncekinden güzel olsun!`,
+        `${nameLead}mutlulukla, sevgiyle ve sağlıkla nice güzel yaşlara!`,
       ],
     };
 
-    const defaultPool =
-      tone === 'Şiirsel'
-        ? [
-            `${nameLead}${flowerBit} içten bir selam gibi uzansın sana bugün.`,
-            `${nameLead}zamanın akışında ${flowerBit} ile zarif bir iz bırakmak istedim.`,
-            `${nameLead}kalbimden geçen en sade ve güzel dileklerle bu buketi seçtim.`,
-            `${nameLead}${flowerBit} eşliğinde sana huzurlu ve anlamlı bir gün dilerim.`,
-          ]
-        : tone === 'Kısa & Zarif'
-          ? [
-              `${nameLead}aklımdasın; ${flowerBit} ile içten bir selam.`,
-              `${nameLead}bugün seni düşünerek seçildi. Güzel anılar biriksin.`,
-              `${nameLead}kısa bir not, kocaman bir iyi dilek: hep mutlu ol.`,
-              `${nameLead}${flowerBit} ile sana zarif bir gülümseme bırakıyorum.`,
-            ]
-          : tone === 'Resmi'
-            ? [
-                `${recipientName ? `Sayın ${recipientName}, ${purpose.toLocaleLowerCase('tr-TR')}` : `${purpose}`} vesilesiyle en içten tebrik ve saygılarımı sunarım.`,
-                `${recipientName ? `Sayın ${recipientName}, b` : 'B'}u aranjmanı ${purpose.toLocaleLowerCase('tr-TR')} dileklerimle takdim ederim.`,
-                `${recipientName ? `Sayın ${recipientName}, y` : 'Y'}eni adımlarınızda başarı ve esenlik dilerim.`,
-                `${recipientName ? `Sayın ${recipientName}, d` : 'D'}eğerli anınız için tebriklerimi ve iyi dileklerimi iletirim.`,
-              ]
-            : [
-                `${nameLead}${purpose.toLocaleLowerCase('tr-TR')} için ${flowerBit} seçtim; mutluluğun daim olsun!`,
-                `${nameLead}bugünü kutlamak için ${flowerBit} ile yanındayım, harika bir dönem dilerim!`,
-                `${nameLead}${flowerBit} kadar içten dileklerle bu özel anını kutluyorum!`,
-                `${nameLead}senin adına çok sevindim; ${flowerBit} ile güzel dileklerimi yolluyorum!`,
-              ];
+    const poolsByTone: Record<string, string[]> = {
+      Şiirsel: [
+        `${nameLead}${flowerBit} içten bir selam gibi uzansın sana bugün.`,
+        `${nameLead}zamanın akışında ${flowerBit} ile zarif bir iz bırakmak istedim.`,
+        `${nameLead}kalbimden geçen en sade ve güzel dileklerle bu buketi seçtim.`,
+        `${nameLead}${flowerBit} eşliğinde sana huzurlu ve anlamlı bir gün dilerim.`,
+        `${nameLead}günün sessizliğinde ${flowerBit} taze bir nefes gibi gelsin.`,
+        `${nameLead}kelimelerin yetmediği yerde ${flowerBit} anlatsın duygularımı.`,
+        `${nameLead}ışığın ve zarafetinle aydınlanan günlere ${flowerBit} eşlik etsin.`,
+        `${nameLead}içten bir tebessümün izinde ${flowerBit} gönderiyorum.`,
+        `${nameLead}her yaprağında ayrı bir iyi dilek taşıyan ${flowerBit} seninle olsun.`,
+        `${nameLead}bugüne nazik bir dokunuş bırakmak için ${flowerBit} seçtim.`,
+        `${nameLead}kalpten kalbe uzanan sessiz bir selam gibi ${flowerBit} uzansın.`,
+        `${nameLead}güzelliklerin çoğaldığı bir anın hatırası olsun ${flowerBit}.`,
+        `${nameLead}ruha ferahlık veren bir esinti gibi ${flowerBit} gelsin.`,
+        `${nameLead}en duru dileklerimle bir araya gelen ${flowerBit} sana emanet.`,
+        `${nameLead}zamanın yavaşladığı o güzel anlarda ${flowerBit} yanında olsun.`,
+        `${nameLead}içtenliğimin en zarif haliyle ${flowerBit} sunuyorum.`,
+        `${nameLead}umudun ve dinginliğin rengiyle ${flowerBit} bugünü süslesin.`,
+        `${nameLead}sana duyduğum iyi duyguların yansıması olarak ${flowerBit} seçtim.`,
+        `${nameLead}ince bir hatır ve sıcak bir dilekle ${flowerBit} gönderiyorum.`,
+        `${nameLead}gönlünden geçenlerin çiçek açacağı günlere ${flowerBit} eşlik etsin.`,
+      ],
+      'Kısa & Zarif': [
+        `${nameLead}aklımdasın; ${flowerBit} ile içten bir selam.`,
+        `${nameLead}bugün seni düşünerek seçildi. Güzel anılar biriksin.`,
+        `${nameLead}kısa bir not, kocaman bir iyi dilek: hep mutlu ol.`,
+        `${nameLead}${flowerBit} ile sana zarif bir gülümseme bırakıyorum.`,
+        `${nameLead}iyi ki varsın; ${flowerBit} ile güzel dileklerim seninle.`,
+        `${nameLead}bugüne küçük ve anlamlı bir dokunuş.`,
+        `${nameLead}${flowerBit} ile sade ve içten bir kutlama.`,
+        `${nameLead}her şeyin en güzeli seninle olsun.`,
+        `${nameLead}seni düşündüren zarif bir anı.`,
+        `${nameLead}${flowerBit} ile içten sevgilerimle.`,
+        `${nameLead}yeni adımlarında hep mutluluk dilerim.`,
+        `${nameLead}bugün senin için ${flowerBit} seçildi.`,
+        `${nameLead}kısa, net ve samimi: hep iyi ol.`,
+        `${nameLead}${flowerBit} ile huzurlu ve keyifli günler.`,
+        `${nameLead}gönlünce geçen güzel günler dilerim.`,
+        `${nameLead}içten bir tebessüm için ${flowerBit}.`,
+        `${nameLead}başarıların ve mutluluğun daim olsun.`,
+        `${nameLead}${flowerBit} ile sıcacık bir selam.`,
+        `${nameLead}güzel bir gün, güzel bir başlangıç olsun.`,
+        `${nameLead}her anın umut ve neşeyle dolsun.`,
+      ],
+      Resmi: [
+        `${recipientName ? `Sayın ${recipientName}, ${purposeLower}` : purpose} vesilesiyle en içten tebrik ve saygılarımı sunarım.`,
+        `${recipientName ? `Sayın ${recipientName}, b` : 'B'}u aranjmanı ${purposeLower} dileklerimle takdim ederim.`,
+        `${recipientName ? `Sayın ${recipientName}, y` : 'Y'}eni adımlarınızda başarı ve esenlik dilerim.`,
+        `${recipientName ? `Sayın ${recipientName}, d` : 'D'}eğerli anınız için tebriklerimi ve iyi dileklerimi iletirim.`,
+        `${recipientName ? `Sayın ${recipientName}, ${purposeLower}` : purpose} dolayısıyla kutlamalarımı sunar, başarılarınızın devamını dilerim.`,
+        `${recipientName ? `Sayın ${recipientName}, b` : 'B'}u özel gününüzü ${flowerBit} eşliğinde en içten dileklerimle kutlarım.`,
+        `${recipientName ? `Sayın ${recipientName}, y` : 'Y'}eni döneminizde sağlık, mutluluk ve muvaffakiyet dilerim.`,
+        `${recipientName ? `Sayın ${recipientName}, ${purposeLower}` : purpose} için en samimi tebriklerimi sunarım.`,
+        `${recipientName ? `Sayın ${recipientName}, g` : 'G'}österdiğiniz özveri ve başarı için tebriklerimi iletirim.`,
+        `${recipientName ? `Sayın ${recipientName}, b` : 'B'}u anlamlı günü ${purposeLower} dileklerimle kutlarım.`,
+        `${recipientName ? `Sayın ${recipientName}, k` : 'K'}ariyer ve yaşam yolculuğunuzda nice başarılar dilerim.`,
+        `${recipientName ? `Sayın ${recipientName}, ${flowerBit}` : capitalizeFirstTr(flowerBit)} ile en saygılı tebriklerimi sunarım.`,
+        `${recipientName ? `Sayın ${recipientName}, y` : 'Y'}eni sorumluluk ve başarılarınızda esenlikler dilerim.`,
+        `${recipientName ? `Sayın ${recipientName}, b` : 'B'}ugünkü mutluluğunuzu en içten dileklerimle paylaşırım.`,
+        `${recipientName ? `Sayın ${recipientName}, ${purposeLower}` : purpose} vesilesiyle saygı ve tebriklerimi sunarım.`,
+        `${recipientName ? `Sayın ${recipientName}, h` : 'H'}er daim sağlık ve başarı dileklerimle.`,
+        `${recipientName ? `Sayın ${recipientName}, b` : 'B'}u özel an için en iyi dileklerimi iletirim.`,
+        `${recipientName ? `Sayın ${recipientName}, ${purposeLower}` : purpose} sürecinde başarılarınızın artarak devamını dilerim.`,
+        `${recipientName ? `Sayın ${recipientName}, z` : 'Z'}arif bir kutlama vesilesiyle saygılarımı sunarım.`,
+        `${recipientName ? `Sayın ${recipientName}, y` : 'Y'}eni başlangıçlarınızın hayırlı ve başarılı olmasını dilerim.`,
+      ],
+      Samimi: [
+        `${nameLead}${purposeLower} için ${flowerBit} seçtim; mutluluğun daim olsun!`,
+        `${nameLead}bugünü kutlamak için ${flowerBit} ile yanındayım, harika bir dönem dilerim!`,
+        `${nameLead}${flowerBit} kadar içten dileklerle bu özel anını kutluyorum!`,
+        `${nameLead}senin adına çok sevindim; ${flowerBit} ile güzel dileklerimi yolluyorum!`,
+        `${nameLead}bu güzel anında ${flowerBit} ile mutluluğuna ortak oluyorum!`,
+        `${nameLead}emeklerinin karşılığını aldığın bu günde ${flowerBit} seninle!`,
+        `${nameLead}içimden geldi, ${flowerBit} ile sana kocaman bir tebrik göndermek istedim!`,
+        `${nameLead}bugün senin için çok mutlu oldum; nice güzel başarılara!`,
+        `${nameLead}${flowerBit} eşliğinde tüm içten dileklerimi paylaşıyorum!`,
+        `${nameLead}bu özel günü ${flowerBit} ile kutlamak istedim, hep böyle güzel olsun!`,
+        `${nameLead}seninle gurur duyuyorum; ${flowerBit} ile en sıcak dileklerim seninle!`,
+        `${nameLead}bugünkü sevincine ${flowerBit} ile eşlik etmek istedim!`,
+        `${nameLead}harika bir adım daha; ${flowerBit} ile mutluluklar dilerim!`,
+        `${nameLead}gülümsemeni görmek beni de mutlu ediyor; ${flowerBit} senin için!`,
+        `${nameLead}bu güzel habere ${flowerBit} ile içten bir kutlama ekliyorum!`,
+        `${nameLead}yeni sayfan sana şans, sağlık ve bolca keyif getirsin!`,
+        `${nameLead}senin adına çok heyecanlıyım; ${flowerBit} ile tebrikler!`,
+        `${nameLead}içtenlikle kutluyor, ${flowerBit} ile güzel dileklerimi iletiyorum!`,
+        `${nameLead}bugününü ${flowerBit} ile daha da anlamlı kılmak istedim!`,
+        `${nameLead}her daim yanında olduğumu bil; ${flowerBit} ile sevgiler!`,
+      ],
+    };
 
-    const candidates = (poolByPurpose[purpose] || defaultPool).map((line) =>
-      note ? `${line}\n\n${note}` : line,
+    const rawPool = poolsByPurpose[purpose] || poolsByTone[tone] || poolsByTone.Samimi;
+    const candidates = rawPool.map((line) => {
+      const formatted = capitalizeFirstTr(line);
+      return note ? `${formatted}\n\n${note}` : formatted;
+    });
+
+    const usedSet = new Set(
+      [text, ...preview.meaningSummary]
+        .map((s) => s.trim())
+        .filter(Boolean),
     );
-    const currentNormalized = text.trim();
-    const alternatives = candidates.filter((c) => c.trim() !== currentNormalized);
-    const picked =
-      alternatives.length > 0
-        ? alternatives[Math.floor(Math.random() * alternatives.length)]
-        : `${candidates[0]} (${new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })})`;
+    const freshCandidates = candidates.filter((c) => !usedSet.has(c.trim()));
+    const sourcePool = freshCandidates.length > 0 ? freshCandidates : candidates;
+    const picked = sourcePool[Math.floor(Math.random() * sourcePool.length)].trim();
 
     return {
-      text: picked.trim(),
-      historyEntry: { action: 'regenerate', text: picked.trim(), createdAt: now },
+      text: picked,
+      historyEntry: { action: 'regenerate', text: picked, createdAt: now },
     };
   }
 
@@ -788,7 +910,7 @@ export function transformGreetingCard(
       .split(/(?<=[.!?…])\s+/)
       .map((s) => s.trim())
       .filter(Boolean);
-    const short = (sentences[0] || text).slice(0, 120).trim();
+    const short = capitalizeFirstTr((sentences[0] || text).slice(0, 120));
     return {
       text: short,
       historyEntry: { action: 'shorter', text: short, createdAt: now },
@@ -796,7 +918,7 @@ export function transformGreetingCard(
   }
 
   // more_emotional
-  const base = text.trim();
+  const base = capitalizeFirstTr(text);
   const emotional = /kalbim|içten|yanında|mutluluk|sevg/i.test(base)
     ? `${base} Tüm içtenliğimle yanındayım.`
     : `${base} Kalbimden gelen en sıcak dileklerle yanındayım.`;
@@ -881,7 +1003,10 @@ export async function requestAiGreetingCardText(params: {
   apiKey?: string;
 }): Promise<string | null> {
   const { action, currentText, previousTexts, intent, preview, apiKey } = params;
-  if (!apiKey) return null;
+  if (!apiKey) {
+    console.warn('[AI Card] VITE_GEMINI_API_KEY bulunamadı.');
+    return null;
+  }
 
   const recipientName = getCardRecipientName(intent);
   const flowers = preview.picks.map((p) => `${p.quantity} adet ${p.flower.name}`).join(', ');
@@ -939,11 +1064,16 @@ export async function requestAiGreetingCardText(params: {
         }),
       },
     );
-    if (!res.ok) return null;
+    if (!res.ok) {
+      const errBody = await res.text();
+      console.error('[AI Card] API yanıtı:', res.status, errBody);
+      return null;
+    }
     const data = await res.json();
     const candidateText = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
     return candidateText || null;
-  } catch {
+  } catch (err) {
+    console.error('[AI Card] API isteği hatası:', err);
     return null;
   }
-}
+  }

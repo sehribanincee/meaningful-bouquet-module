@@ -108,6 +108,9 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
   const [clarification, setClarification] = useState<string | null>(null);
   const [prediction, setPrediction] = useState<TransparentPrediction | null>(null);
   const [addedFlash, setAddedFlash] = useState(false);
+  const [selectedWrapperId, setSelectedWrapperId] = useState<string | null | undefined>(undefined);
+  const [selectedVaseId, setSelectedVaseId] = useState<string | null | undefined>(undefined);
+
 
   useEffect(() => {
     if (!open) return;
@@ -147,6 +150,31 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
 
   const tasteSteps = useMemo(() => getVisibleTasteSteps(intent), [intent]);
 
+  const activeWrapper = useMemo(() => {
+    if (!preview || !inventory) return null;
+    if (selectedWrapperId === null) return null;
+    if (selectedWrapperId) {
+      return inventory.wrappers.find((w) => w.id === selectedWrapperId) ?? preview.wrapper;
+    }
+    return preview.wrapper;
+  }, [preview, inventory, selectedWrapperId]);
+  
+  const activeVase = useMemo(() => {
+    if (!preview || !inventory) return null;
+    if (selectedVaseId === null) return null;
+    if (selectedVaseId) {
+      return inventory.vases.find((v) => v.id === selectedVaseId) ?? preview.vase;
+    }
+    return preview.vase;
+  }, [preview, inventory, selectedVaseId]);
+  
+  const activeGrandTotal = useMemo(() => {
+    if (!preview) return 0;
+    const wrapperCost = activeWrapper ? Number(activeWrapper.price) || 0 : 0;
+    const vaseCost = activeVase ? Number(activeVase.price) || 0 : 0;
+    return preview.flowersTotal + wrapperCost + vaseCost;
+  }, [preview, activeWrapper, activeVase]);
+
   const goNext = () => {
     const idx = STEP_ORDER.indexOf(step);
     if (step === 'taste' && tasteSteps.length === 0) {
@@ -177,6 +205,8 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
     setCardText(draft);
     setCardHistory([{ action: 'generate', text: draft, createdAt: new Date().toISOString() }]);
     setStep('preview');
+    setSelectedWrapperId(undefined);
+    setSelectedVaseId(undefined);
   };
 
   const acceptPrediction = () => {
@@ -221,7 +251,15 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
 
   const handleAddToCart = () => {
     if (!preview || !canAddPreviewToCart(preview)) return;
-    const product = buildCartProductFromPreview(intent, preview, cardText, cardHistory);
+    const customPreview: CuratedBouquetPreview = {
+      ...preview,
+      wrapper: activeWrapper,
+      vase: activeVase,
+      wrapperPrice: activeWrapper ? Number(activeWrapper.price) || 0 : 0,
+      vasePrice: activeVase ? Number(activeVase.price) || 0 : 0,
+      grandTotal: activeGrandTotal,
+    };
+    const product = buildCartProductFromPreview(intent, customPreview, cardText, cardHistory);
     onAddToCart(product, 1);
     setAddedFlash(true);
     setTimeout(() => {
@@ -612,19 +650,101 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
                 ))}
               </div>
 
-              <div className="text-sm space-y-1 mb-4 text-sand-700">
-                <p>Ambalaj: {preview.wrapper?.name || 'Yok (stokta uygun kayıt seçilmedi)'}</p>
-                <p>Vazo: {preview.vase?.name || 'Yok'}</p>
-                <p className="font-bold text-sand-900 text-base">Toplam: ₺{preview.grandTotal.toFixed(0)}</p>
-                <p className="text-xs">Sap: {preview.totalStems} (min. 3)</p>
-              </div>
+              <div className="space-y-3 mb-4 text-sm text-sand-700 bg-sand-50/80 border border-sand-200 rounded-2xl p-3">
+  <div>
+    <label className="block text-xs font-semibold text-sand-600 mb-1">
+      Ambalaj (önerilen: {preview.wrapper?.name || 'Yok'})
+    </label>
+    <select
+      className="w-full rounded-xl border border-sand-200 bg-white px-3 py-2 text-sm text-sand-800"
+      value={
+        selectedWrapperId === undefined
+          ? (preview.wrapper?.id ?? '__NONE__')
+          : (selectedWrapperId ?? '__NONE__')
+      }
+      onChange={(e) => {
+        const val = e.target.value;
+        setSelectedWrapperId(val === '__NONE__' ? null : val);
+      }}
+    >
+      <option value="__NONE__">Ambalaj istemiyorum (Çıkar)</option>
+      {(inventory?.wrappers || []).map((w) => (
+        <option key={w.id} value={w.id}>
+          {w.name} (+₺{Number(w.price || 0).toFixed(0)})
+        </option>
+      ))}
+    </select>
+  </div>
 
-              <label className="block text-sm font-semibold text-sand-800 mb-1">Tebrik kartı</label>
-              <textarea
-                className="w-full rounded-2xl border border-sand-200 px-3 py-2 text-sm min-h-[110px]"
-                value={cardText}
-                onChange={(e) => setCardText(e.target.value)}
-              />
+  <div>
+    <label className="block text-xs font-semibold text-sand-600 mb-1">
+      Vazo (önerilen: {preview.vase?.name || 'Yok'})
+    </label>
+    <select
+      className="w-full rounded-xl border border-sand-200 bg-white px-3 py-2 text-sm text-sand-800"
+      value={
+        selectedVaseId === undefined
+          ? (preview.vase?.id ?? '__NONE__')
+          : (selectedVaseId ?? '__NONE__')
+      }
+      onChange={(e) => {
+        const val = e.target.value;
+        setSelectedVaseId(val === '__NONE__' ? null : val);
+      }}
+    >
+      <option value="__NONE__">Vazo istemiyorum (Çıkar)</option>
+      {(inventory?.vases || []).map((v) => (
+        <option key={v.id} value={v.id}>
+          {v.name} (+₺{Number(v.price || 0).toFixed(0)})
+        </option>
+      ))}
+    </select>
+  </div>
+
+  <div className="pt-1 border-t border-sand-200 flex items-center justify-between">
+    <span className="text-xs">Sap: {preview.totalStems} (min. 3)</span>
+    <span className="font-bold text-sand-900 text-base">
+      Toplam: ₺{activeGrandTotal.toFixed(0)}
+    </span>
+  </div>
+</div>
+
+<div className="flex items-center justify-between gap-2 mb-1.5">
+  <label className="block text-sm font-semibold text-sand-800">Tebrik kartı</label>
+  {cardText.trim() && (
+    <button
+      type="button"
+      onClick={() => setCardText('')}
+      className="text-xs text-sand-500 hover:text-sand-800 underline"
+    >
+      Kartı temizle
+    </button>
+  )}
+</div>
+
+<div className="flex flex-wrap gap-1.5 mb-2">
+  {[
+    'İyi ki varsın, bugün seni düşünerek seçildi.',
+    'Tüm içten tebriklerimle; yeni adımların hep güzel olsun.',
+    'Kalbime dokunan varlığın için içten bir teşekkür ve sevgiyle.',
+  ].map((tpl) => (
+    <button
+      key={tpl}
+      type="button"
+      onClick={() => setCardText(tpl)}
+      className="text-xs px-2.5 py-1 rounded-xl bg-sand-100 hover:bg-sand-200 text-sand-700 text-left"
+    >
+      Şablon: {tpl.slice(0, 28)}…
+    </button>
+  ))}
+</div>
+
+<textarea
+  className="w-full rounded-2xl border border-sand-200 px-3 py-2 text-sm min-h-[110px]"
+  placeholder="Kart notu yazabilir, şablon seçebilir veya boş bırakabilirsin"
+  value={cardText}
+  onChange={(e) => setCardText(e.target.value)}
+/>
               <div className="flex flex-wrap gap-2 mt-2">
                 <button
                   type="button"

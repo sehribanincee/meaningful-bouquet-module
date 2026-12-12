@@ -1,0 +1,714 @@
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  X,
+  Sparkles,
+  ShoppingBag,
+  RefreshCw,
+  Heart,
+  Minimize2,
+  AlertCircle,
+  Check,
+  ChevronRight,
+  Flower2,
+} from 'lucide-react';
+import type {
+  MeaningfulBouquetIntent,
+  BouquetPurposeOption,
+  BouquetRecipientOption,
+  BouquetColorPreference,
+  BouquetSeasonalCharacter,
+  BouquetStemBudgetBand,
+  GreetingCardTone,
+  BouquetStylePreference,
+  BouquetArrangementPreference,
+  BouquetScentPreference,
+  BouquetAvoidancePreference,
+  TransparentPrediction,
+  GreetingCardHistoryEntry,
+  Product,
+} from '../types';
+import {
+  PURPOSE_OPTIONS,
+  RECIPIENT_OPTIONS,
+  COLOR_OPTIONS,
+  SEASON_OPTIONS,
+  STEM_BAND_OPTIONS,
+  CARD_TONE_OPTIONS,
+  STYLE_OPTIONS,
+  ARRANGEMENT_OPTIONS,
+  SCENT_OPTIONS,
+  AVOIDANCE_OPTIONS,
+  getVisibleTasteSteps,
+  getNextCriticalQuestion,
+  buildTransparentPrediction,
+  applyPredictionToIntent,
+  loadMeaningfulInventory,
+  curateBouquetFromInventory,
+  generateGreetingCardDraft,
+  transformGreetingCard,
+  requestAiGreetingCardText,
+  buildCartProductFromPreview,
+  canAddPreviewToCart,
+  type MeaningfulInventoryBundle,
+  type CuratedBouquetPreview,
+  type MeaningfulFlowStep,
+} from '../services/meaningfulBouquetService';
+
+type Props = {
+  open: boolean;
+  onClose: () => void;
+  onAddToCart: (product: Product, qty?: number) => void;
+};
+
+const STEP_ORDER: MeaningfulFlowStep[] = [
+  'purpose',
+  'recipient',
+  'color',
+  'season',
+  'stemBudget',
+  'cardTone',
+  'taste',
+  'review',
+  'preview',
+];
+
+function Chip({
+  label,
+  selected,
+  onClick,
+}: {
+  label: string;
+  selected: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`px-3.5 py-2 rounded-2xl text-sm font-medium border transition-all ${
+        selected
+          ? 'bg-brand-600 text-white border-brand-600 shadow-sm'
+          : 'bg-white text-sand-700 border-sand-200 hover:border-brand-300 hover:bg-brand-50'
+      }`}
+    >
+      {label}
+    </button>
+  );
+}
+
+export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: Props) {
+  const [step, setStep] = useState<MeaningfulFlowStep>('purpose');
+  const [intent, setIntent] = useState<MeaningfulBouquetIntent>({});
+  const [inventory, setInventory] = useState<MeaningfulInventoryBundle | null>(null);
+  const [loadingInv, setLoadingInv] = useState(false);
+  const [invError, setInvError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<CuratedBouquetPreview | null>(null);
+  const [cardText, setCardText] = useState('');
+  const [cardHistory, setCardHistory] = useState<GreetingCardHistoryEntry[]>([]);
+  const [clarification, setClarification] = useState<string | null>(null);
+  const [prediction, setPrediction] = useState<TransparentPrediction | null>(null);
+  const [addedFlash, setAddedFlash] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setLoadingInv(true);
+    setInvError(null);
+    loadMeaningfulInventory()
+      .then((bundle) => {
+        if (!cancelled) setInventory(bundle);
+      })
+      .catch(() => {
+        if (!cancelled) setInvError('Envanter yüklenemedi. Lütfen tekrar dene.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingInv(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const q = getNextCriticalQuestion(intent);
+    setClarification(step === 'review' || step === 'preview' ? q : null);
+
+    // Şeffaf tahmin: kritik alanlar eksik ama amaç seçiliyse görünür öner
+    const nextPred = buildTransparentPrediction(intent);
+    if (!nextPred) {
+      setPrediction(null);
+    } else if (intent.transparentPrediction?.id === nextPred.id && intent.transparentPrediction.status === 'rejected') {
+      setPrediction({ ...nextPred, status: 'rejected' });
+    } else {
+      setPrediction(nextPred);
+    }
+  }, [intent, step, open]);
+
+  const tasteSteps = useMemo(() => getVisibleTasteSteps(intent), [intent]);
+
+  const goNext = () => {
+    const idx = STEP_ORDER.indexOf(step);
+    if (step === 'taste' && tasteSteps.length === 0) {
+      setStep('review');
+      return;
+    }
+    if (idx < STEP_ORDER.length - 1) setStep(STEP_ORDER[idx + 1]);
+  };
+
+  const goPrev = () => {
+    const idx = STEP_ORDER.indexOf(step);
+    if (idx > 0) setStep(STEP_ORDER[idx - 1]);
+  };
+
+  const runCuration = () => {
+    const blocking = getNextCriticalQuestion(intent);
+    if (blocking) {
+      setClarification(blocking);
+      return;
+    }
+    if (!inventory) {
+      setInvError('Envanter henüz hazır değil.');
+      return;
+    }
+    const result = curateBouquetFromInventory(intent, inventory);
+    setPreview(result);
+    const draft = generateGreetingCardDraft(intent, result);
+    setCardText(draft);
+    setCardHistory([{ action: 'generate', text: draft, createdAt: new Date().toISOString() }]);
+    setStep('preview');
+  };
+
+  const acceptPrediction = () => {
+    if (!prediction) return;
+    const next = applyPredictionToIntent(intent, prediction, 'accepted');
+    setIntent(next);
+    setPrediction({ ...prediction, status: 'accepted' });
+  };
+
+  const rejectPrediction = () => {
+    if (!prediction) return;
+    const rejected: TransparentPrediction = { ...prediction, status: 'rejected' };
+    setPrediction(rejected);
+    setIntent((prev) => ({ ...prev, transparentPrediction: rejected }));
+  };
+
+  const onCardAction = async (action: 'shorter' | 'more_emotional' | 'regenerate') => {
+    if (!preview) return;
+    const previousTexts = cardHistory.map((h) => h.text).concat(cardText);
+    const aiText = await requestAiGreetingCardText({
+      action,
+      currentText: cardText,
+      previousTexts,
+      intent,
+      preview,
+      apiKey: import.meta.env.VITE_GEMINI_API_KEY,
+    });
+
+    if (aiText) {
+      setCardText(aiText);
+      setCardHistory((h) => [
+        ...h,
+        { action, text: aiText, createdAt: new Date().toISOString() },
+      ]);
+      return;
+    }
+
+    const { text, historyEntry } = transformGreetingCard(cardText, action, intent, preview);
+    setCardText(text);
+    setCardHistory((h) => [...h, historyEntry]);
+  };
+
+  const handleAddToCart = () => {
+    if (!preview || !canAddPreviewToCart(preview)) return;
+    const product = buildCartProductFromPreview(intent, preview, cardText, cardHistory);
+    onAddToCart(product, 1);
+    setAddedFlash(true);
+    setTimeout(() => {
+      setAddedFlash(false);
+      onClose();
+      window.location.hash = '#/sepet';
+    }, 600);
+  };
+
+  if (!open) return null;
+
+  return (
+    <div className="fixed inset-0 z-[80] flex justify-end">
+      <button
+        type="button"
+        className="absolute inset-0 bg-sand-900/40 backdrop-blur-[2px]"
+        aria-label="Kapat"
+        onClick={onClose}
+      />
+      <div className="relative w-full max-w-xl h-full bg-gradient-to-b from-sand-50 to-white shadow-2xl border-l border-sand-200 flex flex-col animate-slide-up">
+        <header className="flex items-start justify-between gap-3 px-5 py-4 border-b border-sand-200 bg-white/90">
+          <div>
+            <p className="text-xs font-semibold text-brand-700 flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5" />
+              Kendi Buketini Daha Anlamlı Yarat
+            </p>
+            <h2 className="font-display text-xl font-bold text-sand-900 mt-1">
+              Anlamlı aranjman sihirbazı
+            </h2>
+            <p className="text-xs text-sand-500 mt-1">
+              Yalnızca mağaza envanterindeki aktif ve stoklu çiçekler kullanılır.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-2 rounded-xl hover:bg-sand-100 text-sand-600"
+            aria-label="Paneli kapat"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </header>
+
+        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
+          {loadingInv && (
+            <p className="text-sm text-sand-500">Gerçek envanter yükleniyor…</p>
+          )}
+          {invError && (
+            <div className="flex items-start gap-2 text-sm text-red-700 bg-red-50 border border-red-100 rounded-2xl p-3">
+              <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+              {invError}
+            </div>
+          )}
+
+          {clarification && (
+            <div className="flex items-start gap-2 text-sm text-amber-900 bg-amber-50 border border-amber-100 rounded-2xl p-3">
+              <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+              <div>
+                <p className="font-semibold">Netleştirme sorusu</p>
+                <p className="mt-0.5">{clarification}</p>
+              </div>
+            </div>
+          )}
+
+          {prediction && prediction.status === 'pending' && (
+            <div className="rounded-2xl border border-brand-200 bg-brand-50/70 p-4 space-y-3">
+              <p className="text-sm font-semibold text-brand-800 flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4" /> Şeffaf AI tahmini
+              </p>
+              <p className="text-sm text-sand-700 leading-relaxed">{prediction.rationale}</p>
+              <ul className="text-xs text-sand-600 space-y-1">
+                {prediction.fields.colorPreference && (
+                  <li>Renk → {prediction.fields.colorPreference}</li>
+                )}
+                {prediction.fields.seasonalCharacter && (
+                  <li>Karakter → {prediction.fields.seasonalCharacter}</li>
+                )}
+                {prediction.fields.stemBudgetBand && (
+                  <li>Adet → {prediction.fields.stemBudgetBand}</li>
+                )}
+                {prediction.fields.cardTone && <li>Kart tonu → {prediction.fields.cardTone}</li>}
+                {prediction.fields.taste?.style && (
+                  <li>Tarz → {prediction.fields.taste.style}</li>
+                )}
+              </ul>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={acceptPrediction}
+                  className="px-3 py-2 rounded-xl bg-brand-600 text-white text-sm font-semibold inline-flex items-center gap-1"
+                >
+                  <Check className="w-4 h-4" /> Onayla
+                </button>
+                <button
+                  type="button"
+                  onClick={rejectPrediction}
+                  className="px-3 py-2 rounded-xl border border-sand-300 text-sand-700 text-sm font-medium"
+                >
+                  Değiştir / reddet
+                </button>
+              </div>
+            </div>
+          )}
+
+          {step === 'purpose' && (
+            <Section title="1. Gönderim amacı">
+              <div className="flex flex-wrap gap-2">
+                {PURPOSE_OPTIONS.map((opt) => (
+                  <Chip
+                    key={opt}
+                    label={opt}
+                    selected={intent.purpose === opt}
+                    onClick={() => setIntent({ ...intent, purpose: opt as BouquetPurposeOption })}
+                  />
+                ))}
+              </div>
+              <input
+                className="mt-3 w-full rounded-xl border border-sand-200 px-3 py-2 text-sm"
+                placeholder="Opsiyonel özel not (amaç)"
+                value={intent.purposeNote || ''}
+                onChange={(e) => setIntent({ ...intent, purposeNote: e.target.value })}
+              />
+            </Section>
+          )}
+
+          {step === 'recipient' && (
+            <Section title="2. Alıcı & bağ">
+              <div className="flex flex-wrap gap-2">
+                {RECIPIENT_OPTIONS.map((opt) => (
+                  <Chip
+                    key={opt}
+                    label={opt}
+                    selected={intent.recipient === opt}
+                    onClick={() => setIntent({ ...intent, recipient: opt as BouquetRecipientOption })}
+                  />
+                ))}
+              </div>
+              <input
+                className="mt-3 w-full rounded-xl border border-sand-200 px-3 py-2 text-sm"
+                placeholder="Kişinin adı (kartta yazsın istersen — örn. Zeynep)"
+                value={intent.recipientCustom || ''}
+                onChange={(e) => setIntent({ ...intent, recipientCustom: e.target.value })}
+              />
+              <p className="text-xs text-sand-500 mt-1.5">
+                Seçtiğin yakınlık (ör. Sevgilisi, Akraba) kart tonunu ayarlar; kartta ilişki adı yerine girersen kişinin adı yazılır.
+              </p>
+            </Section>
+          )}
+
+          {step === 'color' && (
+            <Section title="3. Renk tercihi">
+              <div className="flex flex-wrap gap-2">
+                {COLOR_OPTIONS.map((opt) => (
+                  <Chip
+                    key={opt}
+                    label={opt}
+                    selected={intent.colorPreference === opt}
+                    onClick={() => setIntent({ ...intent, colorPreference: opt as BouquetColorPreference })}
+                  />
+                ))}
+              </div>
+              <input
+                className="mt-3 w-full rounded-xl border border-sand-200 px-3 py-2 text-sm"
+                placeholder="Serbest renk / çiçek isteği"
+                value={intent.colorFreeText || ''}
+                onChange={(e) => setIntent({ ...intent, colorFreeText: e.target.value })}
+              />
+            </Section>
+          )}
+
+          {step === 'season' && (
+            <Section title="4. Mevsimsel karakter">
+              <div className="flex flex-wrap gap-2">
+                {SEASON_OPTIONS.map((opt) => (
+                  <Chip
+                    key={opt}
+                    label={opt}
+                    selected={intent.seasonalCharacter === opt}
+                    onClick={() =>
+                      setIntent({ ...intent, seasonalCharacter: opt as BouquetSeasonalCharacter })
+                    }
+                  />
+                ))}
+              </div>
+            </Section>
+          )}
+
+          {step === 'stemBudget' && (
+            <Section title="5. Adet / bütçe (min. 3 sap)">
+              <div className="flex flex-wrap gap-2">
+                {STEM_BAND_OPTIONS.map((opt) => (
+                  <Chip
+                    key={opt}
+                    label={opt}
+                    selected={intent.stemBudgetBand === opt}
+                    onClick={() => setIntent({ ...intent, stemBudgetBand: opt as BouquetStemBudgetBand })}
+                  />
+                ))}
+              </div>
+              {intent.stemBudgetBand === 'Bütçe Bandı' && (
+                <input
+                  type="number"
+                  min={0}
+                  className="mt-3 w-full rounded-xl border border-sand-200 px-3 py-2 text-sm"
+                  placeholder="Yaklaşık üst bütçe (₺)"
+                  value={intent.budgetAmountTry ?? ''}
+                  onChange={(e) =>
+                    setIntent({
+                      ...intent,
+                      budgetAmountTry: e.target.value ? Number(e.target.value) : undefined,
+                    })
+                  }
+                />
+              )}
+            </Section>
+          )}
+
+          {step === 'cardTone' && (
+            <Section title="6. Tebrik kartı dili">
+              <div className="flex flex-wrap gap-2">
+                {CARD_TONE_OPTIONS.map((opt) => (
+                  <Chip
+                    key={opt}
+                    label={opt}
+                    selected={intent.cardTone === opt}
+                    onClick={() => setIntent({ ...intent, cardTone: opt as GreetingCardTone })}
+                  />
+                ))}
+              </div>
+              <textarea
+                className="mt-3 w-full rounded-xl border border-sand-200 px-3 py-2 text-sm min-h-[72px]"
+                placeholder="Opsiyonel özel not (karta eklenebilir)"
+                value={intent.cardSpecialNote || ''}
+                onChange={(e) => setIntent({ ...intent, cardSpecialNote: e.target.value })}
+              />
+            </Section>
+          )}
+
+          {step === 'taste' && (
+            <Section title="7. Zevk, tarz & hassasiyet (dinamik)">
+              {tasteSteps.length === 0 && (
+                <p className="text-sm text-sand-500">Bu amaç için ek zevk sorusu yok; devam edebilirsin.</p>
+              )}
+              {tasteSteps.includes('style') && (
+                <Sub title="Tarz ve duruş">
+                  {STYLE_OPTIONS.map((opt) => (
+                    <Chip
+                      key={opt}
+                      label={opt}
+                      selected={intent.taste?.style === opt}
+                      onClick={() =>
+                        setIntent({
+                          ...intent,
+                          taste: { ...intent.taste, style: opt as BouquetStylePreference },
+                        })
+                      }
+                    />
+                  ))}
+                </Sub>
+              )}
+              {tasteSteps.includes('arrangement') && (
+                <Sub title="Düzen">
+                  {ARRANGEMENT_OPTIONS.map((opt) => (
+                    <Chip
+                      key={opt}
+                      label={opt}
+                      selected={intent.taste?.arrangement === opt}
+                      onClick={() =>
+                        setIntent({
+                          ...intent,
+                          taste: {
+                            ...intent.taste,
+                            arrangement: opt as BouquetArrangementPreference,
+                          },
+                        })
+                      }
+                    />
+                  ))}
+                </Sub>
+              )}
+              {tasteSteps.includes('scent') && (
+                <Sub title="Koku ve hassasiyet">
+                  {SCENT_OPTIONS.map((opt) => (
+                    <Chip
+                      key={opt}
+                      label={opt}
+                      selected={intent.taste?.scent === opt}
+                      onClick={() =>
+                        setIntent({
+                          ...intent,
+                          taste: { ...intent.taste, scent: opt as BouquetScentPreference },
+                        })
+                      }
+                    />
+                  ))}
+                </Sub>
+              )}
+              {tasteSteps.includes('avoidance') && (
+                <Sub title="Kaçınılacaklar">
+                  {AVOIDANCE_OPTIONS.map((opt) => {
+                    const selected = intent.taste?.avoidances?.includes(opt);
+                    return (
+                      <Chip
+                        key={opt}
+                        label={opt}
+                        selected={!!selected}
+                        onClick={() => {
+                          const current = intent.taste?.avoidances || [];
+                          const next = selected
+                            ? current.filter((a) => a !== opt)
+                            : [...current, opt as BouquetAvoidancePreference];
+                          setIntent({
+                            ...intent,
+                            taste: { ...intent.taste, avoidances: next },
+                          });
+                        }}
+                      />
+                    );
+                  })}
+                </Sub>
+              )}
+            </Section>
+          )}
+
+          {step === 'review' && (
+            <Section title="Özet & üret">
+              <dl className="text-sm space-y-1.5 text-sand-700">
+                <div><span className="font-semibold">Amaç:</span> {intent.purpose || '—'}</div>
+                <div>
+                  <span className="font-semibold">Alıcı:</span>{' '}
+                  {intent.recipientCustom || intent.recipient || '—'}
+                </div>
+                <div>
+                  <span className="font-semibold">Renk:</span>{' '}
+                  {intent.colorFreeText || intent.colorPreference || '—'}
+                </div>
+                <div><span className="font-semibold">Karakter:</span> {intent.seasonalCharacter || '—'}</div>
+                <div><span className="font-semibold">Adet:</span> {intent.stemBudgetBand || '—'}</div>
+                <div><span className="font-semibold">Kart:</span> {intent.cardTone || '—'}</div>
+              </dl>
+              <button
+                type="button"
+                onClick={runCuration}
+                className="mt-4 w-full py-3 rounded-2xl bg-brand-600 hover:bg-brand-700 text-white font-bold flex items-center justify-center gap-2"
+              >
+                <Flower2 className="w-5 h-5" />
+                Gerçek envanterden buket öner
+              </button>
+            </Section>
+          )}
+
+          {step === 'preview' && preview && (
+            <Section title="Canlı önizleme & tebrik kartı">
+              {preview.match.unavailableRequests.length > 0 && (
+                <div className="text-sm text-amber-900 bg-amber-50 border border-amber-100 rounded-2xl p-3 mb-3 space-y-1">
+                  {preview.match.unavailableRequests.map((u) => (
+                    <p key={u}>⚠ {u}</p>
+                  ))}
+                  {preview.match.nearestAlternatives.map((a) => (
+                    <p key={a.stemFlowerId} className="text-xs">
+                      Alternatif: {a.name} — {a.reason}
+                    </p>
+                  ))}
+                </div>
+              )}
+              <p className="text-xs text-sand-500 mb-3">{preview.match.notes}</p>
+
+              <div className="grid grid-cols-3 gap-2 mb-4">
+                {preview.picks.map((p) => (
+                  <div
+                    key={p.flower.id}
+                    className="rounded-2xl border border-sand-200 overflow-hidden bg-white"
+                  >
+                    <div
+                      className="aspect-square bg-sand-100 bg-cover bg-center"
+                      style={{
+                        backgroundImage: p.flower.image_url
+                          ? `url(${p.flower.image_url})`
+                          : undefined,
+                      }}
+                    />
+                    <div className="p-2">
+                      <p className="text-xs font-semibold text-sand-800 line-clamp-2">{p.flower.name}</p>
+                      <p className="text-[11px] text-sand-500">{p.quantity} sap · ₺{p.flower.price}</p>
+                      <p className="text-[10px] text-brand-700 mt-1 line-clamp-2">{p.meaningHint}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="text-sm space-y-1 mb-4 text-sand-700">
+                <p>Ambalaj: {preview.wrapper?.name || 'Yok (stokta uygun kayıt seçilmedi)'}</p>
+                <p>Vazo: {preview.vase?.name || 'Yok'}</p>
+                <p className="font-bold text-sand-900 text-base">Toplam: ₺{preview.grandTotal.toFixed(0)}</p>
+                <p className="text-xs">Sap: {preview.totalStems} (min. 3)</p>
+              </div>
+
+              <label className="block text-sm font-semibold text-sand-800 mb-1">Tebrik kartı</label>
+              <textarea
+                className="w-full rounded-2xl border border-sand-200 px-3 py-2 text-sm min-h-[110px]"
+                value={cardText}
+                onChange={(e) => setCardText(e.target.value)}
+              />
+              <div className="flex flex-wrap gap-2 mt-2">
+                <button
+                  type="button"
+                  onClick={() => onCardAction('shorter')}
+                  className="px-3 py-2 rounded-xl border border-sand-200 text-sm inline-flex items-center gap-1"
+                >
+                  <Minimize2 className="w-3.5 h-3.5" /> Daha kısa yap
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onCardAction('more_emotional')}
+                  className="px-3 py-2 rounded-xl border border-sand-200 text-sm inline-flex items-center gap-1"
+                >
+                  <Heart className="w-3.5 h-3.5" /> Daha duygusal yap
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onCardAction('regenerate')}
+                  className="px-3 py-2 rounded-xl border border-sand-200 text-sm inline-flex items-center gap-1"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" /> Tekrar üret
+                </button>
+              </div>
+
+              <button
+                type="button"
+                disabled={!canAddPreviewToCart(preview) || addedFlash}
+                onClick={handleAddToCart}
+                className="mt-4 w-full py-3.5 rounded-2xl bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white font-bold flex items-center justify-center gap-2"
+              >
+                <ShoppingBag className="w-5 h-5" />
+                {addedFlash ? 'Sepete eklendi…' : 'Buket + kartı sepete ekle'}
+              </button>
+            </Section>
+          )}
+        </div>
+
+        <footer className="border-t border-sand-200 px-5 py-3 flex items-center justify-between gap-2 bg-white">
+          <button
+            type="button"
+            onClick={goPrev}
+            disabled={step === 'purpose'}
+            className="px-4 py-2 rounded-xl text-sm font-medium text-sand-600 disabled:opacity-40"
+          >
+            Geri
+          </button>
+          {step !== 'preview' && step !== 'review' && (
+            <button
+              type="button"
+              onClick={goNext}
+              className="px-4 py-2.5 rounded-xl bg-sand-900 text-white text-sm font-semibold inline-flex items-center gap-1"
+            >
+              İleri <ChevronRight className="w-4 h-4" />
+            </button>
+          )}
+          {step === 'review' && (
+            <button
+              type="button"
+              onClick={runCuration}
+              className="px-4 py-2.5 rounded-xl bg-brand-600 text-white text-sm font-semibold"
+            >
+              Öneriyi oluştur
+            </button>
+          )}
+        </footer>
+      </div>
+    </div>
+  );
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="space-y-3">
+      <h3 className="font-display text-lg font-bold text-sand-900">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+function Sub({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="space-y-2 mt-3">
+      <p className="text-xs font-semibold uppercase tracking-wide text-sand-500">{title}</p>
+      <div className="flex flex-wrap gap-2">{children}</div>
+    </div>
+  );
+}

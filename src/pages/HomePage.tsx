@@ -9,7 +9,7 @@ import { usePageContent } from '../hooks/usePageContent';
 import EditableText from '../components/admin/EditableText';
 import EditableImage from '../components/admin/EditableImage';
 import { useAdminEditing } from '../contexts/AdminEditingContext';
-import CustomBouquetPage from './CustomBouquetPage'; 
+import MeaningfulBouquetDrawer from '../components/MeaningfulBouquetDrawer';
 import blueBannerImg from '../assets/blue-banner.png';
 
 type Props = {
@@ -46,6 +46,7 @@ const features = [
 export default function HomePage({ categories, featured, discounted, navigate, onAddToCart, isFavorite, onToggleFavorite, adminContent }: Props) {
   const { content } = usePageContent('home');
   const { isEditing, onTextChange, onImageChange } = useAdminEditing();
+  const [meaningfulOpen, setMeaningfulOpen] = useState(false);
   
   // 🌸 Admin panelinden gelen içerik varsa onu kullan, yoksa veritabanından geleni
   const displayContent = adminContent || content;
@@ -417,19 +418,35 @@ export default function HomePage({ categories, featured, discounted, navigate, o
       </p>
     </div>
 
-    <button
-      onClick={() => navigate({ name: 'custom-bouquet' })}
-      className="px-6 py-3.5 bg-white hover:bg-slate-50 text-slate-900 font-bold rounded-2xl shadow-md border border-slate-200 transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap self-start md:self-auto group"
-    >
-      <span>Buketini Tasarla</span>
-      <span className="group-hover:translate-x-1 transition-transform text-slate-600">→</span>
-    </button>
+    <div className="flex flex-col sm:flex-row gap-2 self-start md:self-auto">
+      <button
+        onClick={() => navigate({ name: 'custom-bouquet' })}
+        className="px-6 py-3.5 bg-white hover:bg-slate-50 text-slate-900 font-bold rounded-2xl shadow-md border border-slate-200 transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap group"
+      >
+        <span>Buketini Tasarla</span>
+        <span className="group-hover:translate-x-1 transition-transform text-slate-600">→</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => setMeaningfulOpen(true)}
+        className="px-6 py-3.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-2xl shadow-md transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap"
+      >
+        <Sparkles className="w-4 h-4" />
+        <span>Kendi Buketini Daha Anlamlı Yarat</span>
+      </button>
+    </div>
   </div>
 </div>
 
           </div>
         </div>
       </section>
+
+      <MeaningfulBouquetDrawer
+        open={meaningfulOpen}
+        onClose={() => setMeaningfulOpen(false)}
+        onAddToCart={onAddToCart}
+      />
 
       {/* Features */}
       <section className="max-w-7xl mx-auto px-4 py-12">

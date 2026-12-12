@@ -35,11 +35,209 @@ export type Product = {
   vase_life_days?: number;
   sizes?: ProductVariant[]; // 🌸 Boyut Seçenekleri
   vases?: ProductVariant[]; // 🌸 Vazo Seçenekleri
+  /** Özel buket (runtime; CustomBouquetPage sepete bu bayrakla yazar) */
+  isCustomBouquet?: boolean;
+  /** Özel buket detayı — mevcut sepet/checkout/PDF alanlarıyla geriye uyumlu */
+  customBouquetDetails?: CustomBouquetDetails;
 };
 
 export type CartItem = {
   product: Product;
   quantity: number;
+};
+
+// =====================================================================
+// 🌸 "Kendi Buketini Daha Anlamlı Yarat" — Niyet, Tahmin & Özel Buket
+// =====================================================================
+
+/** Gönderim amacı chip’leri (+ serbest / özel amaç metni ayrı alanda) */
+export type BouquetPurposeOption =
+  | 'Cenaze'
+  | 'Tebrik'
+  | 'Doğum Günü'
+  | 'Terfi'
+  | 'Mezuniyet'
+  | 'Sadece İçten Kutlama'
+  | 'Özür';
+
+/** Alıcı & bağ chip’leri (+ özel alıcı metni ayrı alanda) */
+export type BouquetRecipientOption =
+  | 'Sevgilisi'
+  | 'Annesi'
+  | 'Arkadaşı'
+  | 'İş Arkadaşı'
+  | 'Akraba';
+
+/** Renk tercihi chip’leri (+ serbest renk metni ayrı alanda) */
+export type BouquetColorPreference =
+  | 'Pembe / Pudra'
+  | 'Kırmızı / Bordo'
+  | 'Beyaz / Krem'
+  | 'Sarı / Turuncu'
+  | 'Mor / Lila'
+  | 'Pastel Tonlar'
+  | 'Canlı Karışık';
+
+/** Mevsimsel karakter */
+export type BouquetSeasonalCharacter =
+  | 'Yaz İnsanı'
+  | 'Kış İnsanı'
+  | 'İkisinin Dengesi / Emin Değilim';
+
+/**
+ * Adet / bütçe bandı — mevcut min. 3 sap kuralıyla uyumlu.
+ * Mini: 3–5 · Orta: 6–9 · Gösterişli: 10+ · veya serbest bütçe bandı.
+ */
+export type BouquetStemBudgetBand =
+  | 'Mini / Zarif (3–5 sap)'
+  | 'Orta / Dengeli (6–9 sap)'
+  | 'Gösterişli (10+ sap)'
+  | 'Bütçe Bandı';
+
+export type GreetingCardTone = 'Samimi' | 'Şiirsel' | 'Kısa & Zarif' | 'Resmi';
+
+export type BouquetStylePreference =
+  | 'Sade ve doğal'
+  | 'Gösterişli ve iddialı'
+  | 'Romantik ve zarif'
+  | 'Modern ve minimal'
+  | 'Neşeli ve enerjik';
+
+export type BouquetArrangementPreference =
+  | 'Düzenli & klasik'
+  | 'Doğal & dağınık'
+  | 'Fark etmez';
+
+export type BouquetScentPreference =
+  | 'Mis kokulu olsun'
+  | 'Hafif kokulu olsun'
+  | 'Kokusuz / hassas olsun';
+
+export type BouquetAvoidancePreference =
+  | 'Koyu/sönük tonlar sevmez'
+  | 'Çok yapay/abartılı sevmez'
+  | 'Kırmızı sevmez'
+  | 'Bilmiyorum';
+
+/** Dinamik zevk / hassasiyet / kaçınma (sorular yanıta göre artar-azalır) */
+export type BouquetTastePreferences = {
+  style?: BouquetStylePreference;
+  arrangement?: BouquetArrangementPreference;
+  scent?: BouquetScentPreference;
+  avoidances?: BouquetAvoidancePreference[];
+  freeText?: string;
+};
+
+/**
+ * Şeffaf AI tahmin — gizli varsayım yok; kullanıcıya görünür gerekçe + onay.
+ * status: pending = gösterildi henüz onaylanmadı; accepted / edited / rejected.
+ */
+export type TransparentPrediction = {
+  id: string;
+  /** Hangi alanlar tahmin edildi (ör. colorPreference, seasonalCharacter, cardTone) */
+  fields: Partial<{
+    purpose: BouquetPurposeOption;
+    purposeNote: string;
+    recipient: BouquetRecipientOption;
+    recipientCustom: string;
+    colorPreference: BouquetColorPreference;
+    colorFreeText: string;
+    seasonalCharacter: BouquetSeasonalCharacter;
+    stemBudgetBand: BouquetStemBudgetBand;
+    budgetAmountTry: number;
+    cardTone: GreetingCardTone;
+    taste: BouquetTastePreferences;
+  }>;
+  rationale: string;
+  status: 'pending' | 'accepted' | 'edited' | 'rejected';
+  createdAt: string;
+};
+
+/** Dinamik soru akışının oturum niyeti (UI state; kalıcılık ayrı karar) */
+export type MeaningfulBouquetIntent = {
+  purpose?: BouquetPurposeOption;
+  purposeNote?: string;
+  recipient?: BouquetRecipientOption;
+  recipientCustom?: string;
+  colorPreference?: BouquetColorPreference;
+  colorFreeText?: string;
+  seasonalCharacter?: BouquetSeasonalCharacter;
+  stemBudgetBand?: BouquetStemBudgetBand;
+  /** Bütçe Bandı seçildiyse yaklaşık üst limit (TRY); opsiyonel */
+  budgetAmountTry?: number;
+  cardTone?: GreetingCardTone;
+  cardSpecialNote?: string;
+  taste?: BouquetTastePreferences;
+  transparentPrediction?: TransparentPrediction | null;
+};
+
+/** Runtime özel buket satırı (CustomBouquetPage → sepet) */
+export type CustomBouquetLineItem = {
+  id: string;
+  name: string;
+  quantity: number;
+  unitPrice: number;
+};
+
+export type CustomBouquetAddon = {
+  name: string;
+  price: number;
+};
+
+export type GreetingCardHistoryEntry = {
+  action: 'generate' | 'shorter' | 'more_emotional' | 'regenerate';
+  text: string;
+  createdAt: string;
+};
+
+/**
+ * Sepete yazılan özel buket detayı.
+ * Mevcut alanlar zorunlu/opsiyonel runtime ile uyumlu; yeniler opsiyonel.
+ */
+export type CustomBouquetDetails = {
+  bouquetName: string;
+  items: CustomBouquetLineItem[];
+  wrapper: CustomBouquetAddon | null;
+  vase: CustomBouquetAddon | null;
+  cardNote?: string;
+  cardTone?: GreetingCardTone;
+  cardHistory?: GreetingCardHistoryEntry[];
+  /** Dinamik soru / şeffaf tahmin özeti (geriye uyumlu; eski sepetlerde yok) */
+  meaningfulContext?: MeaningfulBouquetIntent;
+};
+
+/**
+ * Gerçek envanter eşleştirme sonucu (B2).
+ * Yalnızca aktif + stoklu SKU; yoksa açıkça unavailable + nearest alternatives.
+ */
+export type InventoryMatchAlternative = {
+  stemFlowerId: string;
+  name: string;
+  reason: string;
+};
+
+export type InventoryMatchResult = {
+  ok: boolean;
+  selectedStemFlowerIds: string[];
+  selectedWrapperId?: string | null;
+  selectedVaseId?: string | null;
+  totalStems: number;
+  /** Min. 3 sap kuralı sağlandı mı */
+  meetsMinStemRule: boolean;
+  unavailableRequests: string[];
+  nearestAlternatives: InventoryMatchAlternative[];
+  notes?: string;
+};
+
+/**
+ * B3 geçici metadata kararı: anlam/renk/mevsim etiketleri şimdilik intent +
+ * istemci eşleştirme ipuçlarında tutulur; DB’de stem_flowers kolonları yoksa
+ * uydurma SKU yok — eşleştirme her zaman gerçek aktif/stoklu kayda bağlanır.
+ */
+export type StemFlowerMatchHints = {
+  meaningTags?: string[];
+  colorTags?: string[];
+  seasonalTags?: Array<'yaz' | 'kis' | 'notr'>;
 };
 
 export type Favorite = {

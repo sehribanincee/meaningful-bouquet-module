@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   X,
   Sparkles,
@@ -44,6 +44,8 @@ import {
   applyPredictionToIntent,
   loadMeaningfulInventory,
   curateBouquetFromInventory,
+  withWrapperVaseSelection,
+  intentCurationKey,
   generateGreetingCardDraft,
   transformGreetingCard,
   requestAiGreetingCardText,
@@ -53,6 +55,7 @@ import {
   type CuratedBouquetPreview,
   type MeaningfulFlowStep,
 } from '../services/meaningfulBouquetService';
+import { BouquetArrangementScene, safeColorHex, safeImageUrl } from './BouquetArrangementScene';
 
 type Props = {
   open: boolean;
@@ -110,6 +113,7 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
   const [addedFlash, setAddedFlash] = useState(false);
   const [selectedWrapperId, setSelectedWrapperId] = useState<string | null | undefined>(undefined);
   const [selectedVaseId, setSelectedVaseId] = useState<string | null | undefined>(undefined);
+  const previewKeyRef = useRef<string | null>(null);
 
 
   useEffect(() => {
@@ -118,8 +122,15 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
     setLoadingInv(true);
     setInvError(null);
     loadMeaningfulInventory()
-      .then((bundle) => {
-        if (!cancelled) setInventory(bundle);
+      .then((result) => {
+        if (cancelled) return;
+        if (result.error) {
+          setInventory(null);
+          setInvError(result.error);
+          return;
+        }
+        setInventory(result.bundle);
+        setInvError(null);
       })
       .catch(() => {
         if (!cancelled) setInvError('Envanter yüklenemedi. Lütfen tekrar dene.');
@@ -175,6 +186,51 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
     return preview.flowersTotal + wrapperCost + vaseCost;
   }, [preview, activeWrapper, activeVase]);
 
+  useEffect(() => {
+    if (!open || step !== 'preview' || !inventory || invError) return;
+    if (getNextCriticalQuestion(intent)) return;
+    const key = intentCurationKey(intent);
+    if (previewKeyRef.current === key) return;
+    const result = curateBouquetFromInventory(intent, inventory);
+    previewKeyRef.current = key;
+    setPreview(result);
+    const draft = generateGreetingCardDraft(intent, result);
+    setCardText(draft);
+    setCardHistory([{ action: 'generate', text: draft, createdAt: new Date().toISOString() }]);
+    setSelectedWrapperId(undefined);
+    setSelectedVaseId(undefined);
+  }, [open, step, intent, inventory, invError]);
+
+  useEffect(() => {
+    if (!inventory) return;
+    setPreview((prev) => {
+      if (!prev) return prev;
+      const wrapper =
+        selectedWrapperId === undefined
+          ? prev.wrapper
+          : selectedWrapperId === null
+            ? null
+            : inventory.wrappers.find((w) => w.id === selectedWrapperId) ?? null;
+      const vase =
+        selectedVaseId === undefined
+          ? prev.vase
+          : selectedVaseId === null
+            ? null
+            : inventory.vases.find((v) => v.id === selectedVaseId) ?? null;
+      const next = withWrapperVaseSelection(prev, wrapper, vase);
+      if (
+        next.wrapper?.id === prev.wrapper?.id &&
+        next.vase?.id === prev.vase?.id &&
+        next.grandTotal === prev.grandTotal &&
+        next.match.selectedWrapperId === prev.match.selectedWrapperId &&
+        next.match.selectedVaseId === prev.match.selectedVaseId
+      ) {
+        return prev;
+      }
+      return next;
+    });
+  }, [selectedWrapperId, selectedVaseId, inventory]);
+
   const goNext = () => {
     const idx = STEP_ORDER.indexOf(step);
     if (step === 'taste' && tasteSteps.length === 0) {
@@ -195,18 +251,11 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
       setClarification(blocking);
       return;
     }
-    if (!inventory) {
-      setInvError('Envanter henüz hazır değil.');
+    if (invError || !inventory) {
+      if (!invError) setInvError('Envanter henüz hazır değil.');
       return;
     }
-    const result = curateBouquetFromInventory(intent, inventory);
-    setPreview(result);
-    const draft = generateGreetingCardDraft(intent, result);
-    setCardText(draft);
-    setCardHistory([{ action: 'generate', text: draft, createdAt: new Date().toISOString() }]);
     setStep('preview');
-    setSelectedWrapperId(undefined);
-    setSelectedVaseId(undefined);
   };
 
   const acceptPrediction = () => {
@@ -251,14 +300,7 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
 
   const handleAddToCart = () => {
     if (!preview || !canAddPreviewToCart(preview)) return;
-    const customPreview: CuratedBouquetPreview = {
-      ...preview,
-      wrapper: activeWrapper,
-      vase: activeVase,
-      wrapperPrice: activeWrapper ? Number(activeWrapper.price) || 0 : 0,
-      vasePrice: activeVase ? Number(activeVase.price) || 0 : 0,
-      grandTotal: activeGrandTotal,
-    };
+    const customPreview = withWrapperVaseSelection(preview, activeWrapper, activeVase);
     const product = buildCartProductFromPreview(intent, customPreview, cardText, cardHistory);
     onAddToCart(product, 1);
     setAddedFlash(true);
@@ -311,6 +353,11 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
             <div className="flex items-start gap-2 text-sm text-red-700 bg-red-50 border border-red-100 rounded-2xl p-3">
               <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
               {invError}
+            </div>
+          )}
+          {inventory && !loadingInv && !invError && inventory.stems.length === 0 && (
+            <div className="text-sm text-sand-700 bg-sand-50 border border-sand-200 rounded-2xl p-3">
+              Aktif ve stoklu sap çiçeği bulunamadı. Hayali çiçek eklenmedi.
             </div>
           )}
 
@@ -626,34 +673,12 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
                 </div>
               )}
               <p className="text-xs text-sand-500 mb-3">{preview.match.notes}</p>
-
-              <div className="grid grid-cols-3 gap-2 mb-4">
-                {preview.picks.map((p) => (
-                  <div
-                    key={p.flower.id}
-                    className="rounded-2xl border border-sand-200 overflow-hidden bg-white"
-                  >
-                    <div
-                      className="aspect-square bg-sand-100 bg-cover bg-center"
-                      style={{
-                        backgroundImage: p.flower.image_url
-                          ? `url(${p.flower.image_url})`
-                          : undefined,
-                      }}
-                    />
-                    <div className="p-2">
-                      <p className="text-xs font-semibold text-sand-800 line-clamp-2">{p.flower.name}</p>
-                      <p className="text-[11px] text-sand-500">{p.quantity} sap · ₺{p.flower.price}</p>
-                      <p className="text-[10px] text-brand-700 mt-1 line-clamp-2">{p.meaningHint}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <ArrangementPreview preview={preview} />
 
               <div className="space-y-3 mb-4 text-sm text-sand-700 bg-sand-50/80 border border-sand-200 rounded-2xl p-3">
   <div>
     <label className="block text-xs font-semibold text-sand-600 mb-1">
-      Ambalaj (önerilen: {preview.wrapper?.name || 'Yok'})
+      Ambalaj: {activeWrapper?.name || 'Yok'}
     </label>
     <select
       className="w-full rounded-xl border border-sand-200 bg-white px-3 py-2 text-sm text-sand-800"
@@ -678,7 +703,7 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
 
   <div>
     <label className="block text-xs font-semibold text-sand-600 mb-1">
-      Vazo (önerilen: {preview.vase?.name || 'Yok'})
+      Vazo: {activeVase?.name || 'Yok'}
     </label>
     <select
       className="w-full rounded-xl border border-sand-200 bg-white px-3 py-2 text-sm text-sand-800"
@@ -811,6 +836,38 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
           )}
         </footer>
       </div>
+    </div>
+  );
+}
+
+function ArrangementPreview({ preview }: { preview: CuratedBouquetPreview }) {
+  const arrangement = preview.arrangement;
+
+  return (
+    <div className="mb-4">
+      <p className="text-[11px] font-semibold uppercase tracking-wide text-sand-500 mb-2">
+        Yerleşim · {arrangement || 'Düzen tercihi yok'}
+      </p>
+      <BouquetArrangementScene
+        stems={preview.picks.map((pick) => ({
+          name: pick.flower.name,
+          quantity: pick.quantity,
+          imageUrl: safeImageUrl(pick.imageUrl),
+        }))}
+        arrangement={arrangement}
+        wrapperColorHex={safeColorHex(preview.wrapper?.color_hex)}
+        vaseImageUrl={safeImageUrl(preview.vase?.image_url)}
+      />
+      <ul className="mt-2 space-y-1.5">
+        {preview.picks.map((pick) => (
+          <li key={pick.flower.id} className="text-xs text-sand-700">
+            <span className="font-semibold text-sand-800">{pick.flower.name}</span>
+            {' · '}
+            {pick.quantity} sap · ₺{pick.unitPrice}
+            {pick.meaningHint ? <span className="text-brand-700"> · {pick.meaningHint}</span> : null}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

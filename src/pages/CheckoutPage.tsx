@@ -1,6 +1,7 @@
 import { useState, useEffect,useRef } from 'react';
 import { ChevronLeft, CreditCard, MapPin, Check, Lock, BookmarkCheck, Calendar, Clock, Info, RefreshCw, Truck, Sparkles } from 'lucide-react';
 import type { CartItem, Route, OrderInfo } from '../types';
+import { BouquetArrangementScene, sceneFromCustomDetails } from '../components/BouquetArrangementScene';
 import Breadcrumbs from '../components/Breadcrumbs';
 import { CITIES_DATA, fetchDistrictsByCity } from '../services/dataFetching';
 import type { City, District } from '../services/dataFetching';
@@ -1121,10 +1122,21 @@ const handleOpenCheckout = () => {
             <h2 className="font-display text-xl font-bold text-sand-900 mb-4">Sipariş Özeti</h2>
 
             <div className="space-y-3 max-h-48 overflow-y-auto mb-4">
-              {items.map((item) => (
+              {items.map((item) => {
+                const isCustom = Boolean(item.product.isCustomBouquet);
+                const bouquetScene = isCustom ? sceneFromCustomDetails(item.product.customBouquetDetails) : null;
+                return (
                 <div key={item.product.id} className="flex gap-3 text-sm">
-                  <div className="w-12 h-12 rounded-lg overflow-hidden bg-sand-100 flex-shrink-0">
-                    <img src={item.product.images[0]} alt="" className="w-full h-full object-cover" />
+                  <div className={`${isCustom ? 'w-16 h-16' : 'w-12 h-12'} rounded-lg overflow-hidden bg-sand-100 flex-shrink-0`}>
+                    {bouquetScene ? (
+                      <BouquetArrangementScene variant="compact" {...bouquetScene} />
+                    ) : item.product.images?.[0] ? (
+                      <img src={item.product.images[0]} alt="" className="w-full h-full object-cover" />
+                    ) : (
+                      <span className="flex h-full w-full items-center justify-center px-1 text-center text-[9px] font-medium text-sand-500">
+                        Görsel yok
+                      </span>
+                    )}
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="font-medium text-sand-800 line-clamp-1">{item.product.name}</p>
@@ -1132,7 +1144,8 @@ const handleOpenCheckout = () => {
                   </div>
                   <span className="font-semibold text-sand-800 text-sm">₺{(item.product.price * item.quantity).toFixed(2)}</span>
                 </div>
-              ))}
+                );
+              })}
             </div>
 
             {/* Kupon Kodu Girişi */}

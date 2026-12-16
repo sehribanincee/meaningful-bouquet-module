@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Minus, Plus, Trash2, ShoppingBag, ArrowRight, Truck, Clock, Ticket, CheckCircle2, AlertCircle, Sparkles, Tag, Check, X } from 'lucide-react';
 import type { CartItem, Route } from '../types';
 import Breadcrumbs from '../components/Breadcrumbs';
+import { BouquetArrangementScene, sceneFromCustomDetails } from '../components/BouquetArrangementScene';
 import { supabase } from '../supabaseClient';
 import { calculateSingleCampaignDiscount } from '../services/campaignCalculator';
 
@@ -297,6 +298,7 @@ export default function CartPage({
           {items.map((item) => {
             const isCustom = (item.product as any).isCustomBouquet;
             const customDetails = (item.product as any).customBouquetDetails;
+            const bouquetScene = isCustom ? sceneFromCustomDetails(customDetails) : null;
 
             return (
               <div key={item.product.id} className="card p-4 flex gap-4">
@@ -304,7 +306,15 @@ export default function CartPage({
                   onClick={() => !isCustom && navigate({ name: 'product', slug: item.product.slug })}
                   className="w-24 h-24 sm:w-28 sm:h-28 rounded-xl overflow-hidden bg-sand-100 flex-shrink-0"
                 >
-                  <img src={item.product.images[0]} alt={item.product.name} className="w-full h-full object-cover" />
+                  {bouquetScene ? (
+                    <BouquetArrangementScene variant="compact" {...bouquetScene} />
+                  ) : item.product.images?.[0] ? (
+                    <img src={item.product.images[0]} alt={item.product.name} className="w-full h-full object-cover" />
+                  ) : (
+                    <span className="flex h-full w-full items-center justify-center px-2 text-center text-[11px] font-medium text-sand-500">
+                      Görsel yok
+                    </span>
+                  )}
                 </button>
 
                 <div className="flex-1 min-w-0">

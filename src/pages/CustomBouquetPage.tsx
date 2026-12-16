@@ -169,13 +169,11 @@ export default function CustomBouquetPage({ onAddToCart }: CustomBouquetPageProp
         name: flower?.name || 'Çiçek',
         quantity: qty,
         unitPrice: flower?.price || 0,
+        imageUrl: (flower?.image_url || '').trim() || null,
       };
     });
 
-    const firstFlower = stemFlowers.find((f) => selectedFlowers[f.id] > 0);
-    const bouquetImage =
-      firstFlower?.image_url ||
-      'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500';
+    const bouquetImage = flowerDetails.map((flower) => flower.imageUrl).find((url) => !!url) || '';
 
     const customProduct = {
       id: `custom-${Date.now()}`,
@@ -183,8 +181,8 @@ export default function CustomBouquetPage({ onAddToCart }: CustomBouquetPageProp
       slug: `custom-bouquet-${Date.now()}`,
       categoryId: 'custom',
       price: grandTotal,
-      image: bouquetImage,
-      images: [bouquetImage],
+      image: bouquetImage || undefined,
+      images: bouquetImage ? [bouquetImage] : [],
       description: `${totalFlowerCount} Parça Özel Hazırlanmış Aranjman`,
       longDescription: `${bouquetName} - Kişiselleştirilmiş Özel Tasarım Çiçek Demeti`,
       ingredients: flowerDetails.map((f) => `${f.name} (${f.quantity} Adet)`),
@@ -197,8 +195,21 @@ export default function CustomBouquetPage({ onAddToCart }: CustomBouquetPageProp
       customBouquetDetails: {
         bouquetName: bouquetName || 'Özel Tasarım Buket',
         items: flowerDetails,
-        wrapper: selectedWrapper ? { name: selectedWrapper.name, price: selectedWrapper.price } : null,
-        vase: selectedVase && Number(selectedVase.price) > 0 ? { name: selectedVase.name, price: selectedVase.price } : null,
+        wrapper: selectedWrapper
+          ? {
+              name: selectedWrapper.name,
+              price: selectedWrapper.price,
+              colorHex: (selectedWrapper.color_hex || '').trim() || null,
+            }
+          : null,
+        vase:
+          selectedVase && Number(selectedVase.price) > 0
+            ? {
+                name: selectedVase.name,
+                price: selectedVase.price,
+                imageUrl: (selectedVase.image_url || '').trim() || null,
+              }
+            : null,
         cardNote: cardNote.trim() || undefined,
       },
     };

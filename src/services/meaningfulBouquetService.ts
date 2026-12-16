@@ -3,13 +3,11 @@
  * Gerçek envanter (ftsmqcgzpzjcebrdhysw): stem_flowers / wrappers / vases
  * Hayali SKU yok; min. 3 sap; şeffaf tahmin + kart aksiyonları
  */
-import {
-  fetchStemFlowers,
-  fetchBouquetWrappers,
-  fetchBouquetVases,
-  type StemFlowerDB,
-  type BouquetWrapperDB,
-  type BouquetVaseDB,
+import { supabase } from '../supabaseClient';
+import type {
+  StemFlowerDB,
+  BouquetWrapperDB,
+  BouquetVaseDB,
 } from './customBouquetService';
 import type {
   MeaningfulBouquetIntent,
@@ -25,6 +23,7 @@ import type {
   BouquetAvoidancePreference,
   TransparentPrediction,
   InventoryMatchResult,
+  StemFlowerMatchHints,
   CustomBouquetLineItem,
   Product,
   CustomBouquetDetails,
@@ -129,12 +128,17 @@ export type CuratedStemPick = {
   flower: StemFlowerDB;
   quantity: number;
   meaningHint: string;
+  /** Gerçek stem_flowers.image_url; yoksa null (yedek görsel yok) */
+  imageUrl: string | null;
+  unitPrice: number;
 };
 
 export type CuratedBouquetPreview = {
   picks: CuratedStemPick[];
   wrapper: BouquetWrapperDB | null;
   vase: BouquetVaseDB | null;
+  /** Niyetin düzen tercihi; demet sahnesindeki yelpaze açıklığını belirler */
+  arrangement: BouquetArrangementPreference | null;
   totalStems: number;
   flowersTotal: number;
   wrapperPrice: number;
@@ -142,6 +146,12 @@ export type CuratedBouquetPreview = {
   grandTotal: number;
   match: InventoryMatchResult;
   meaningSummary: string[];
+};
+
+export type MeaningfulInventoryLoadResult = {
+  bundle: MeaningfulInventoryBundle;
+  /** null = sorgu başarılı (stok boş olabilir); dolu = ağ/izin hatası */
+  error: string | null;
 };
 
 const COLOR_KEYWORDS: Record<BouquetColorPreference, string[]> = {
@@ -393,6 +403,21 @@ function scoreFlower(flower: StemFlowerDB, intent: MeaningfulBouquetIntent): num
   return score;
 }
 
+function stemImageUrl(flower: StemFlowerDB): string | null {
+  const url = (flower.image_url || '').trim();
+  return url || null;
+}
+
+function makePick(flower: StemFlowerDB, quantity: number, intent: MeaningfulBouquetIntent): CuratedStemPick {
+  return {
+    flower,
+    quantity,
+    meaningHint: meaningForFlower(flower, intent),
+    imageUrl: stemImageUrl(flower),
+    unitPrice: Number(flower.price) || 0,
+  };
+}
+
 function meaningForFlower(flower: StemFlowerDB, intent: MeaningfulBouquetIntent): string {
   const name = flower.name;
   if (intent.purpose === 'Cenaze') return `${name}: saygı ve anma`;
@@ -403,17 +428,68 @@ function meaningForFlower(flower: StemFlowerDB, intent: MeaningfulBouquetIntent)
   return `${name}: seçilen amaca uygun jest`;
 }
 
-export async function loadMeaningfulInventory(): Promise<MeaningfulInventoryBundle> {
-  const [stems, wrappers, vases] = await Promise.all([
-    fetchStemFlowers(),
-    fetchBouquetWrappers(),
-    fetchBouquetVases(),
+const INVENTORY_LOAD_ERROR = 'Envanter yüklenemedi. Lütfen tekrar dene.';
+
+/**
+ * customBouquetService.fetch* imzaları aynı kalır (hata olunca []).
+ * Bu yükleyici hatayı boş stoktan ayırır; CustomBouquetPage yoluna dokunmaz.
+ * Filtreler fetch* ile aynı: stem/wrapper/vase is_active, sapta ayrıca stock > 0.
+ */
+export async function loadMeaningfulInventory(): Promise<MeaningfulInventoryLoadResult> {
+  const [stemsRes, wrappersRes, vasesRes] = await Promise.all([
+    supabase.from('stem_flowers').select('*').eq('is_active', true).order('name', { ascending: true }),
+    supabase.from('bouquet_wrappers').select('*').eq('is_active', true),
+    supabase.from('bouquet_vases').select('*').eq('is_active', true),
   ]);
+
+  if (stemsRes.error || wrappersRes.error || vasesRes.error) {
+    console.error('Anlamlı buket envanteri yüklenemedi:', stemsRes.error || wrappersRes.error || vasesRes.error);
+    return {
+      bundle: { stems: [], wrappers: [], vases: [] },
+      error: INVENTORY_LOAD_ERROR,
+    };
+  }
+
+  const stems = (stemsRes.data || []) as StemFlowerDB[];
+  const wrappers = (wrappersRes.data || []) as BouquetWrapperDB[];
+  const vases = (vasesRes.data || []) as BouquetVaseDB[];
+
   return {
-    stems: stockedStems(stems),
-    wrappers: wrappers.filter((w) => w.is_active),
-    vases: vases.filter((v) => v.is_active),
+    bundle: {
+      stems: stockedStems(stems),
+      wrappers: wrappers.filter((w) => w.is_active),
+      vases: vases.filter((v) => v.is_active),
+    },
+    error: null,
   };
+}
+
+const WIKI_MEANING_GAP =
+  'Wiki anlamı stem_flowers kaydında yok (wiki ürün kartına bağlı). B5 onayı olmadan okunmadı; anlam satırı şablon notudur.';
+
+/**
+ * Net şema notu: koku, “Çok yapay/abartılı sevmez” ve Wiki anlamı
+ * `stem_flowers` satırında ve mevcut akış şemasında yok.
+ * Yalnızca “eşleştirilmedi” raporu üretir; SKU skoru veya uydurma etiket yok.
+ * Wiki okuma (`supabaseData` / `wiki_entries`) ve B5 şema bağlantısı açılmaz.
+ */
+export function reportMissingStemMetadata(intent: MeaningfulBouquetIntent): {
+  hints: StemFlowerMatchHints;
+  schemaGaps: string[];
+} {
+  const unavailableSchemaFields: NonNullable<StemFlowerMatchHints['unavailableSchemaFields']> = ['wikiMeaning'];
+  const schemaGaps = [WIKI_MEANING_GAP];
+
+  if (intent.taste?.scent) {
+    unavailableSchemaFields.push('scent');
+    schemaGaps.push('Koku tercihi stem_flowers şemasında yok. SKU elemesine katılmadı.');
+  }
+  if (intent.taste?.avoidances?.includes('Çok yapay/abartılı sevmez')) {
+    unavailableSchemaFields.push('artificialAvoidance');
+    schemaGaps.push('“Çok yapay/abartılı sevmez” için stem_flowers alanında kayıt yok. SKU elemesine katılmadı.');
+  }
+
+  return { hints: { unavailableSchemaFields }, schemaGaps };
 }
 
 export function curateBouquetFromInventory(
@@ -422,13 +498,16 @@ export function curateBouquetFromInventory(
 ): CuratedBouquetPreview {
   const unavailableRequests: string[] = [];
   const nearestAlternatives: InventoryMatchResult['nearestAlternatives'] = [];
+  const { schemaGaps } = reportMissingStemMetadata(intent);
   const available = stockedStems(inventory.stems);
+  const gapNote = schemaGaps.join(' ');
 
   if (available.length === 0) {
     return {
       picks: [],
       wrapper: null,
       vase: null,
+      arrangement: intent.taste?.arrangement ?? null,
       totalStems: 0,
       flowersTotal: 0,
       wrapperPrice: 0,
@@ -441,7 +520,8 @@ export function curateBouquetFromInventory(
         meetsMinStemRule: false,
         unavailableRequests: ['Aktif ve stoklu sap çiçeği bulunamadı'],
         nearestAlternatives: [],
-        notes: 'Mağaza envanterinde uygun stem_flowers kaydı yok; hayali çiçek eklenmedi.',
+        schemaGaps,
+        notes: `Mağaza envanterinde uygun stem_flowers kaydı yok; hayali çiçek eklenmedi. ${gapNote}`,
       },
       meaningSummary: [],
     };
@@ -509,7 +589,7 @@ export function curateBouquetFromInventory(
       break;
     }
 
-    picks.push({ flower, quantity: take, meaningHint: meaningForFlower(flower, intent) });
+    picks.push(makePick(flower, take, intent));
     flowersTotal += flower.price * take;
     remaining -= take;
   }
@@ -525,7 +605,7 @@ export function curateBouquetFromInventory(
       if (canAdd <= 0) continue;
       const add = Math.min(canAdd, MIN_STEMS - totalStems);
       if (existing) existing.quantity += add;
-      else picks.push({ flower, quantity: add, meaningHint: meaningForFlower(flower, intent) });
+      else picks.push(makePick(flower, add, intent));
       flowersTotal += flower.price * add;
       totalStems += add;
     }
@@ -563,6 +643,7 @@ export function curateBouquetFromInventory(
     picks,
     wrapper,
     vase,
+    arrangement: intent.taste?.arrangement ?? null,
     totalStems,
     flowersTotal,
     wrapperPrice,
@@ -577,13 +658,39 @@ export function curateBouquetFromInventory(
       meetsMinStemRule: meetsMin,
       unavailableRequests,
       nearestAlternatives,
-      notes: !meetsMin
-        ? 'Stok, minimum 3 sap kuralını karşılamaya yetmedi; hayali çiçek eklenmedi.'
-        : unavailableRequests.length
-          ? 'Bazı renk/istekler stokta yoktu; gerçek alternatifler kullanıldı.'
-          : 'Öneri yalnızca aktif ve stoklu envanter kalemlerinden üretildi.',
+      schemaGaps,
+      notes: `${
+        !meetsMin
+          ? 'Stok, minimum 3 sap kuralını karşılamaya yetmedi; hayali çiçek eklenmedi.'
+          : unavailableRequests.length
+            ? 'Bazı renk/istekler stokta yoktu; gerçek alternatifler kullanıldı.'
+            : 'Öneri yalnızca aktif ve stoklu envanter kalemlerinden üretildi.'
+      } ${gapNote}`,
     },
     meaningSummary: picks.map((p) => p.meaningHint),
+  };
+}
+
+/** Kullanıcının ambalaj/vazo seçimini fiyat ve match id’leriyle aynı kayda yazar. */
+export function withWrapperVaseSelection(
+  preview: CuratedBouquetPreview,
+  wrapper: BouquetWrapperDB | null,
+  vase: BouquetVaseDB | null,
+): CuratedBouquetPreview {
+  const wrapperPrice = wrapper ? Number(wrapper.price) || 0 : 0;
+  const vasePrice = vase ? Number(vase.price) || 0 : 0;
+  return {
+    ...preview,
+    wrapper,
+    vase,
+    wrapperPrice,
+    vasePrice,
+    grandTotal: preview.flowersTotal + wrapperPrice + vasePrice,
+    match: {
+      ...preview.match,
+      selectedWrapperId: wrapper?.id ?? null,
+      selectedVaseId: vase?.id ?? null,
+    },
   };
 }
 
@@ -939,12 +1046,11 @@ export function buildCartProductFromPreview(
     id: p.flower.id,
     name: p.flower.name,
     quantity: p.quantity,
-    unitPrice: Number(p.flower.price) || 0,
+    unitPrice: p.unitPrice,
+    imageUrl: (p.imageUrl || '').trim() || null,
   }));
 
-  const firstImage =
-    preview.picks[0]?.flower.image_url ||
-    'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500';
+  const firstImage = items.find((item) => item.imageUrl)?.imageUrl ?? '';
 
   const bouquetName =
     intent.purpose && intent.recipient
@@ -955,17 +1061,25 @@ export function buildCartProductFromPreview(
     bouquetName,
     items,
     wrapper: preview.wrapper
-      ? { name: preview.wrapper.name, price: Number(preview.wrapper.price) || 0 }
+      ? {
+          name: preview.wrapper.name,
+          price: Number(preview.wrapper.price) || 0,
+          colorHex: (preview.wrapper.color_hex || '').trim() || null,
+        }
       : null,
-    vase: preview.vase && Number(preview.vase.price) > 0
-      ? { name: preview.vase.name, price: Number(preview.vase.price) || 0 }
-      : preview.vase
-        ? { name: preview.vase.name, price: Number(preview.vase.price) || 0 }
+    vase:
+      preview.vase && Number(preview.vase.price) > 0
+        ? {
+            name: preview.vase.name,
+            price: Number(preview.vase.price) || 0,
+            imageUrl: (preview.vase.image_url || '').trim() || null,
+          }
         : null,
     cardNote: cardNote.trim() || undefined,
     cardTone: intent.cardTone,
     cardHistory: cardHistory.length ? cardHistory : undefined,
     meaningfulContext: { ...intent },
+    arrangement: preview.arrangement,
   };
 
   return {
@@ -974,7 +1088,7 @@ export function buildCartProductFromPreview(
     slug: `meaningful-bouquet-${Date.now()}`,
     categoryId: 'custom',
     price: preview.grandTotal,
-    images: [firstImage],
+    images: firstImage ? [firstImage] : [],
     description: `${preview.totalStems} sap · anlamlı özel aranjman`,
     longDescription: preview.meaningSummary.join(' · ') || bouquetName,
     ingredients: items.map((i) => `${i.name} (${i.quantity} Adet)`),
@@ -986,6 +1100,25 @@ export function buildCartProductFromPreview(
     isCustomBouquet: true,
     customBouquetDetails: details,
   };
+}
+
+/** Önizleme yeniden üretilsin mi kararı: niyet değişince anahtar değişir, ambalaj/vazo hariç. */
+export function intentCurationKey(intent: MeaningfulBouquetIntent): string {
+  return JSON.stringify({
+    purpose: intent.purpose ?? null,
+    purposeNote: intent.purposeNote ?? '',
+    recipient: intent.recipient ?? null,
+    recipientCustom: intent.recipientCustom ?? '',
+    colorPreference: intent.colorPreference ?? null,
+    colorFreeText: intent.colorFreeText ?? '',
+    seasonalCharacter: intent.seasonalCharacter ?? null,
+    stemBudgetBand: intent.stemBudgetBand ?? null,
+    budgetAmountTry: intent.budgetAmountTry ?? null,
+    cardTone: intent.cardTone ?? null,
+    cardSpecialNote: intent.cardSpecialNote ?? '',
+    taste: intent.taste ?? null,
+    predictionStatus: intent.transparentPrediction?.status ?? null,
+  });
 }
 
 export function canAddPreviewToCart(preview: CuratedBouquetPreview): boolean {

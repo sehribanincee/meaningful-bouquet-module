@@ -3,13 +3,11 @@
  * Gerçek envanter (ftsmqcgzpzjcebrdhysw): stem_flowers / wrappers / vases
  * Hayali SKU yok; min. 3 sap; şeffaf tahmin + kart aksiyonları
  */
-import {
-  fetchStemFlowers,
-  fetchBouquetWrappers,
-  fetchBouquetVases,
-  type StemFlowerDB,
-  type BouquetWrapperDB,
-  type BouquetVaseDB,
+import { supabase } from '../supabaseClient';
+import type {
+  StemFlowerDB,
+  BouquetWrapperDB,
+  BouquetVaseDB,
 } from './customBouquetService';
 import type {
   MeaningfulBouquetIntent,
@@ -25,6 +23,7 @@ import type {
   BouquetAvoidancePreference,
   TransparentPrediction,
   InventoryMatchResult,
+  StemFlowerMatchHints,
   CustomBouquetLineItem,
   Product,
   CustomBouquetDetails,
@@ -129,12 +128,17 @@ export type CuratedStemPick = {
   flower: StemFlowerDB;
   quantity: number;
   meaningHint: string;
+  /** Gerçek stem_flowers.image_url; yoksa null (yedek görsel yok) */
+  imageUrl: string | null;
+  unitPrice: number;
 };
 
 export type CuratedBouquetPreview = {
   picks: CuratedStemPick[];
   wrapper: BouquetWrapperDB | null;
   vase: BouquetVaseDB | null;
+  /** Niyetin düzen tercihi; demet sahnesindeki yelpaze açıklığını belirler */
+  arrangement: BouquetArrangementPreference | null;
   totalStems: number;
   flowersTotal: number;
   wrapperPrice: number;
@@ -142,6 +146,12 @@ export type CuratedBouquetPreview = {
   grandTotal: number;
   match: InventoryMatchResult;
   meaningSummary: string[];
+};
+
+export type MeaningfulInventoryLoadResult = {
+  bundle: MeaningfulInventoryBundle;
+  /** null = sorgu başarılı (stok boş olabilir); dolu = ağ/izin hatası */
+  error: string | null;
 };
 
 const COLOR_KEYWORDS: Record<BouquetColorPreference, string[]> = {
@@ -393,6 +403,21 @@ function scoreFlower(flower: StemFlowerDB, intent: MeaningfulBouquetIntent): num
   return score;
 }
 
+function stemImageUrl(flower: StemFlowerDB): string | null {
+  const url = (flower.image_url || '').trim();
+  return url || null;
+}
+
+function makePick(flower: StemFlowerDB, quantity: number, intent: MeaningfulBouquetIntent): CuratedStemPick {
+  return {
+    flower,
+    quantity,
+    meaningHint: meaningForFlower(flower, intent),
+    imageUrl: stemImageUrl(flower),
+    unitPrice: Number(flower.price) || 0,
+  };
+}
+
 function meaningForFlower(flower: StemFlowerDB, intent: MeaningfulBouquetIntent): string {
   const name = flower.name;
   if (intent.purpose === 'Cenaze') return `${name}: saygı ve anma`;
@@ -403,17 +428,68 @@ function meaningForFlower(flower: StemFlowerDB, intent: MeaningfulBouquetIntent)
   return `${name}: seçilen amaca uygun jest`;
 }
 
-export async function loadMeaningfulInventory(): Promise<MeaningfulInventoryBundle> {
-  const [stems, wrappers, vases] = await Promise.all([
-    fetchStemFlowers(),
-    fetchBouquetWrappers(),
-    fetchBouquetVases(),
+const INVENTORY_LOAD_ERROR = 'Envanter yüklenemedi. Lütfen tekrar dene.';
+
+/**
+ * customBouquetService.fetch* imzaları aynı kalır (hata olunca []).
+ * Bu yükleyici hatayı boş stoktan ayırır; CustomBouquetPage yoluna dokunmaz.
+ * Filtreler fetch* ile aynı: stem/wrapper/vase is_active, sapta ayrıca stock > 0.
+ */
+export async function loadMeaningfulInventory(): Promise<MeaningfulInventoryLoadResult> {
+  const [stemsRes, wrappersRes, vasesRes] = await Promise.all([
+    supabase.from('stem_flowers').select('*').eq('is_active', true).order('name', { ascending: true }),
+    supabase.from('bouquet_wrappers').select('*').eq('is_active', true),
+    supabase.from('bouquet_vases').select('*').eq('is_active', true),
   ]);
+
+  if (stemsRes.error || wrappersRes.error || vasesRes.error) {
+    console.error('Anlamlı buket envanteri yüklenemedi:', stemsRes.error || wrappersRes.error || vasesRes.error);
+    return {
+      bundle: { stems: [], wrappers: [], vases: [] },
+      error: INVENTORY_LOAD_ERROR,
+    };
+  }
+
+  const stems = (stemsRes.data || []) as StemFlowerDB[];
+  const wrappers = (wrappersRes.data || []) as BouquetWrapperDB[];
+  const vases = (vasesRes.data || []) as BouquetVaseDB[];
+
   return {
-    stems: stockedStems(stems),
-    wrappers: wrappers.filter((w) => w.is_active),
-    vases: vases.filter((v) => v.is_active),
+    bundle: {
+      stems: stockedStems(stems),
+      wrappers: wrappers.filter((w) => w.is_active),
+      vases: vases.filter((v) => v.is_active),
+    },
+    error: null,
   };
+}
+
+const WIKI_MEANING_GAP =
+  'Wiki anlamı stem_flowers kaydında yok (wiki ürün kartına bağlı). B5 onayı olmadan okunmadı; anlam satırı şablon notudur.';
+
+/**
+ * Net şema notu: koku, “Çok yapay/abartılı sevmez” ve Wiki anlamı
+ * `stem_flowers` satırında ve mevcut akış şemasında yok.
+ * Yalnızca “eşleştirilmedi” raporu üretir; SKU skoru veya uydurma etiket yok.
+ * Wiki okuma (`supabaseData` / `wiki_entries`) ve B5 şema bağlantısı açılmaz.
+ */
+export function reportMissingStemMetadata(intent: MeaningfulBouquetIntent): {
+  hints: StemFlowerMatchHints;
+  schemaGaps: string[];
+} {
+  const unavailableSchemaFields: NonNullable<StemFlowerMatchHints['unavailableSchemaFields']> = ['wikiMeaning'];
+  const schemaGaps = [WIKI_MEANING_GAP];
+
+  if (intent.taste?.scent) {
+    unavailableSchemaFields.push('scent');
+    schemaGaps.push('Koku tercihi stem_flowers şemasında yok. SKU elemesine katılmadı.');
+  }
+  if (intent.taste?.avoidances?.includes('Çok yapay/abartılı sevmez')) {
+    unavailableSchemaFields.push('artificialAvoidance');
+    schemaGaps.push('“Çok yapay/abartılı sevmez” için stem_flowers alanında kayıt yok. SKU elemesine katılmadı.');
+  }
+
+  return { hints: { unavailableSchemaFields }, schemaGaps };
 }
 
 export function curateBouquetFromInventory(
@@ -422,13 +498,16 @@ export function curateBouquetFromInventory(
 ): CuratedBouquetPreview {
   const unavailableRequests: string[] = [];
   const nearestAlternatives: InventoryMatchResult['nearestAlternatives'] = [];
+  const { schemaGaps } = reportMissingStemMetadata(intent);
   const available = stockedStems(inventory.stems);
+  const gapNote = schemaGaps.join(' ');
 
   if (available.length === 0) {
     return {
       picks: [],
       wrapper: null,
       vase: null,
+      arrangement: intent.taste?.arrangement ?? null,
       totalStems: 0,
       flowersTotal: 0,
       wrapperPrice: 0,
@@ -441,7 +520,8 @@ export function curateBouquetFromInventory(
         meetsMinStemRule: false,
         unavailableRequests: ['Aktif ve stoklu sap çiçeği bulunamadı'],
         nearestAlternatives: [],
-        notes: 'Mağaza envanterinde uygun stem_flowers kaydı yok; hayali çiçek eklenmedi.',
+        schemaGaps,
+        notes: `Mağaza envanterinde uygun stem_flowers kaydı yok; hayali çiçek eklenmedi. ${gapNote}`,
       },
       meaningSummary: [],
     };
@@ -509,7 +589,7 @@ export function curateBouquetFromInventory(
       break;
     }
 
-    picks.push({ flower, quantity: take, meaningHint: meaningForFlower(flower, intent) });
+    picks.push(makePick(flower, take, intent));
     flowersTotal += flower.price * take;
     remaining -= take;
   }
@@ -525,7 +605,7 @@ export function curateBouquetFromInventory(
       if (canAdd <= 0) continue;
       const add = Math.min(canAdd, MIN_STEMS - totalStems);
       if (existing) existing.quantity += add;
-      else picks.push({ flower, quantity: add, meaningHint: meaningForFlower(flower, intent) });
+      else picks.push(makePick(flower, add, intent));
       flowersTotal += flower.price * add;
       totalStems += add;
     }
@@ -563,6 +643,7 @@ export function curateBouquetFromInventory(
     picks,
     wrapper,
     vase,
+    arrangement: intent.taste?.arrangement ?? null,
     totalStems,
     flowersTotal,
     wrapperPrice,
@@ -577,13 +658,39 @@ export function curateBouquetFromInventory(
       meetsMinStemRule: meetsMin,
       unavailableRequests,
       nearestAlternatives,
-      notes: !meetsMin
-        ? 'Stok, minimum 3 sap kuralını karşılamaya yetmedi; hayali çiçek eklenmedi.'
-        : unavailableRequests.length
-          ? 'Bazı renk/istekler stokta yoktu; gerçek alternatifler kullanıldı.'
-          : 'Öneri yalnızca aktif ve stoklu envanter kalemlerinden üretildi.',
+      schemaGaps,
+      notes: `${
+        !meetsMin
+          ? 'Stok, minimum 3 sap kuralını karşılamaya yetmedi; hayali çiçek eklenmedi.'
+          : unavailableRequests.length
+            ? 'Bazı renk/istekler stokta yoktu; gerçek alternatifler kullanıldı.'
+            : 'Öneri yalnızca aktif ve stoklu envanter kalemlerinden üretildi.'
+      } ${gapNote}`,
     },
     meaningSummary: picks.map((p) => p.meaningHint),
+  };
+}
+
+/** Kullanıcının ambalaj/vazo seçimini fiyat ve match id’leriyle aynı kayda yazar. */
+export function withWrapperVaseSelection(
+  preview: CuratedBouquetPreview,
+  wrapper: BouquetWrapperDB | null,
+  vase: BouquetVaseDB | null,
+): CuratedBouquetPreview {
+  const wrapperPrice = wrapper ? Number(wrapper.price) || 0 : 0;
+  const vasePrice = vase ? Number(vase.price) || 0 : 0;
+  return {
+    ...preview,
+    wrapper,
+    vase,
+    wrapperPrice,
+    vasePrice,
+    grandTotal: preview.flowersTotal + wrapperPrice + vasePrice,
+    match: {
+      ...preview.match,
+      selectedWrapperId: wrapper?.id ?? null,
+      selectedVaseId: vase?.id ?? null,
+    },
   };
 }
 
@@ -929,22 +1036,313 @@ export function transformGreetingCard(
   };
 }
 
+/** AI görselinin hâlâ güncel olup olmadığını anlamak için buket parmak izi. */
+export function bouquetVisualKey(preview: CuratedBouquetPreview): string {
+  return JSON.stringify({
+    picks: preview.picks.map((p) => [p.flower.id, p.quantity]),
+    wrapper: preview.wrapper?.id ?? null,
+    vase: preview.vase?.id ?? null,
+    arrangement: preview.arrangement ?? null,
+  });
+}
+
+const ARRANGEMENT_PROMPT: Record<string, string> = {
+  'Düzenli & klasik': 'neat symmetrical dome shape',
+  'Doğal & dağınık': 'loose natural garden shape',
+};
+
+/**
+ * Görsel modelleri Türkçe çiçek/renk adlarını güvenilir tanımaz; prompt İngilizce kurulmalı.
+ * Bilinen tokenlar çevrilir, bilinmeyenler olduğu gibi bırakılır (kategori ipucu korunur).
+ */
+const PROMPT_DICT: Record<string, string> = {
+  // çiçek türleri
+  'gül': 'rose', 'gul': 'rose', 'güller': 'roses',
+  'papatya': 'daisy', 'papatyalar': 'daisies',
+  'cipso': "baby's breath", 'gypsophila': "baby's breath",
+  'lale': 'tulip', 'laleler': 'tulips',
+  'orkide': 'orchid', 'sümbül': 'hyacinth', 'sumbul': 'hyacinth',
+  'karanfil': 'carnation', 'karanfiller': 'carnations',
+  'zambak': 'lily', 'zambaklar': 'lilies',
+  'frezya': 'freesia', 'ranunkulus': 'ranunculus',
+  'siklamen': 'cyclamen', 'lavanta': 'lavender',
+  'ayçiçeği': 'sunflower', 'aycicegi': 'sunflower', 'papatyagiller': 'daisy',
+  'hristan': 'chrysanthemum', 'kasım': 'mum', 'yasemin': 'jasmine',
+  'antep': 'dianthus', 'meyan': 'eucalyptus', 'okaliptüs': 'eucalyptus', 'eucalyptus': 'eucalyptus',
+  'hortensiya': 'hydrangea', 'glayöl': 'gladiolus', 'glayol': 'gladiolus',
+  'dahlia': 'dahlia', 'papatyaçimen': 'baby breath',
+  // renkler
+  'beyaz': 'white', 'kırmızı': 'red', 'kirmizi': 'red', 'bordo': 'burgundy',
+  'pembe': 'pink', 'pudra': 'blush', 'somon': 'salmon', 'mercan': 'coral',
+  'fuşya': 'fuchsia', 'fusya': 'fuchsia', 'menekşe': 'violet', 'menekse': 'violet',
+  'mor': 'purple', 'lila': 'lilac', 'sarı': 'yellow', 'sari': 'yellow',
+  'turuncu': 'orange', 'şeftali': 'peach', 'seftali': 'peach',
+  'krem': 'cream', 'bej': 'beige', 'pastel': 'pastel', 'mint': 'mint',
+  'aqua': 'aqua', 'teal': 'teal', 'kahve': 'brown', 'siyah': 'black', 'yeşil': 'green', 'yesil': 'green',
+  // ambalaj / vazo genel kelimeler
+  'ambalaj': 'wrapping', 'ambalajı': 'wrapping', 'kağıdı': 'paper', 'kagidi': 'paper',
+  'kâğıt': 'paper', 'kagit': 'paper', 'cam': 'glass', 'vazo': 'vase',
+  'seramik': 'ceramic', 'porselen': 'porcelain', 'metal': 'metal',
+  'mat': 'matte', 'matte': 'matte', 'lüks': 'luxury', 'lüksü': 'luxury',
+  'saten': 'satin', 'kraft': 'kraft', 'hasır': 'wicker', 'hasir': 'wicker',
+};
+
+function tokenizePromptName(name: string): string[] {
+  return name
+    .toLocaleLowerCase('tr')
+    .split(/[^a-zçğıöşüâîû]+/i)
+    .filter(Boolean);
+}
+
+/** "Beyaz Gül" → "white rose"; çevrilemeyen tokenlar korunur. */
+export function translateNameForImagePrompt(name: string): string {
+  const tokens = tokenizePromptName(name);
+  if (tokens.length === 0) return name.trim();
+  const translated = tokens.map((t) => PROMPT_DICT[t] ?? t);
+  return translated.join(' ').replace(/\s+/g, ' ').trim() || name.trim();
+}
+
+const EN_COLOR_WORDS = new Set(Object.values(PROMPT_DICT).filter((v) =>
+  ['white','red','burgundy','pink','blush','salmon','coral','fuchsia','violet','purple','lilac','yellow','orange','peach','cream','beige','mint','aqua','teal','brown','black','green'].includes(v)));
+
+function hasEnglishColorWord(text: string): boolean {
+  const lower = text.toLowerCase();
+  for (const color of EN_COLOR_WORDS) {
+    if (lower.includes(color)) return true;
+  }
+  return false;
+}
+
+/** Sayılamayan çiçek/bitki isimleri çoğullanmaz (baby's breath, eucalyptus...). */
+const UNCOUNTABLE_STEM_NOUNS = new Set([
+  'breath', 'grass', 'foliage', 'eucalyptus', 'moss', 'fern', 'ivy',
+]);
+
+/** Basit İngilizce çoğul: rose→roses, daisy→daisies, lily→lilies. */
+function pluralizeStem(noun: string, quantity: number): string {
+  if (quantity <= 1 || UNCOUNTABLE_STEM_NOUNS.has(noun.toLowerCase())) return noun;
+  if (/(s|x|z|ch|sh)$/.test(noun)) return `${noun}es`;
+  if (/[^aeiou]y$/.test(noun)) return `${noun.slice(0, -1)}ies`;
+  return `${noun}s`;
+}
+
+/** #rrggbb → yaklaşık İngilizce renk adı (ambalaj rengi için; hex'i modele bırakmayız). */
+export function englishColorNameFromHex(hex: string | null | undefined): string | null {
+  const h = (hex || '').trim();
+  if (!/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(h)) return null;
+  const full = h.length === 4
+    ? `#${h.slice(1).split('').map((c) => c + c).join('')}`
+    : h;
+  const r = parseInt(full.slice(1, 3), 16) / 255;
+  const g = parseInt(full.slice(3, 5), 16) / 255;
+  const b = parseInt(full.slice(5, 7), 16) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const d = max - min;
+  const v = max;
+  if (v < 0.22) return 'black';
+  if (d < 0.08) {
+    const warm = r > b + 0.02;
+    if (v > 0.9) return warm ? 'cream' : 'white';
+    if (v > 0.75) return warm ? 'beige' : 'off-white';
+    if (v > 0.55) return 'grey';
+    return 'charcoal';
+  }
+  let hue = 0;
+  if (d !== 0) {
+    if (max === r) hue = 60 * (((g - b) / d) % 6);
+    else if (max === g) hue = 60 * ((b - r) / d + 2);
+    else hue = 60 * ((r - g) / d + 4);
+  }
+  if (hue < 0) hue += 360;
+  const s = d / max;
+  const pastel = v > 0.72 && s < 0.55;
+  let base: string;
+  if (hue < 12 || hue >= 348) base = 'red';
+  else if (hue < 32) base = s > 0.55 && v < 0.55 ? 'burgundy' : 'orange-red';
+  else if (hue < 45) base = 'orange';
+  else if (hue < 70) base = 'yellow';
+  else if (hue < 165) base = 'green';
+  else if (hue < 195) base = 'teal';
+  else if (hue < 255) base = 'blue';
+  else if (hue < 300) base = 'purple';
+  else if (hue < 348) base = 'pink';
+  else base = 'red';
+  if (pastel && base !== 'white' && base !== 'black') return `soft ${base}`;
+  if (s < 0.35 && v > 0.6) return `muted ${base}`;
+  return base;
+}
+
+/** Boş, test veya anlamsız görünen sap adları prompt'a girmez. */
+const PLACEHOLDER_STEM_NAME = /^(test|deneme|örnek|ornek|sample|xxx+|-+|yok|unknown|n\/?a|flower|çiçek|cicek|\?+)$/i;
+
+function isPresentableStemName(name: string): boolean {
+  const n = name.trim();
+  return n.length > 1 && !PLACEHOLDER_STEM_NAME.test(n);
+}
+
+/**
+ * Yalnızca önizlemedeki gerçek envanter kalemlerinden sade bir görsel promptu kurar.
+ * Süs/kalabalık tarif yok: yalnızca tür, adet, düzen, ambalaj ve vazo.
+ */
+export function buildBouquetImagePrompt(preview: CuratedBouquetPreview): string {
+  const picks = preview.picks.filter(
+    (p) => p.quantity > 0 && isPresentableStemName(p.flower.name),
+  );
+  const clusterTotal = picks.reduce((sum, p) => sum + p.quantity, 0);
+  const flowers = picks.length
+    ? picks
+        .map((p) => {
+          const en = translateNameForImagePrompt(p.flower.name);
+          const noun = en.split(' ').pop() || en;
+          const plural = pluralizeStem(noun, p.quantity);
+          const stem = en === noun ? plural : en.slice(0, en.length - noun.length) + plural;
+          return `${p.quantity} ${stem}`;
+        })
+        .join(', ')
+    : 'mixed fresh cut flowers';
+  const style =
+    (preview.arrangement && ARRANGEMENT_PROMPT[preview.arrangement]) ||
+    'balanced florist bouquet shape';
+  const wrapName = preview.wrapper ? translateNameForImagePrompt(preview.wrapper.name) : '';
+  const wrapColor = englishColorNameFromHex(preview.wrapper?.color_hex);
+  // "wrapping/paper/ribbon" gibi genel kelimeleri at; kalan özellikler (matte, black, kraft...) kağıt tarifini oluşturur.
+  const wrapCore = wrapName
+    .replace(/\b(wrapping|paper|ribbon|bow|packaging|florist)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const wrapColorPart =
+    wrapColor && !hasEnglishColorWord(wrapCore || wrapName) ? `${wrapColor} ` : '';
+  const vaseName = preview.vase && Number(preview.vase.price) > 0
+    ? translateNameForImagePrompt(preview.vase.name)
+    : '';
+
+  // Tek baskın taşıyıcı: vazo varsa ambalaj ikincil kalır; vazo yoksa ambalaj öne çıkar.
+  const carrier = vaseName
+    ? `${/\bvase\b/i.test(vaseName) ? `in a ${vaseName}` : `in a ${vaseName} vase`}${preview.wrapper ? ', stems tied with a ribbon' : ''}`
+    : preview.wrapper
+      ? `wrapped in ${wrapColorPart}${wrapCore || wrapName || 'plain'} paper, no vase, no pots, no jars`
+      : 'tied with a simple ribbon, no vase, no pots, no jars';
+
+  return [
+    `A flower bouquet: ${flowers}${picks.length ? `, only these flowers, ${clusterTotal} stems total` : ''}`,
+    style,
+    carrier,
+    'clean plain studio background, single bouquet centered, no people, no hands, no text',
+  ].join(', ');
+}
+
+export type AiBouquetImageResult = { url: string | null; error: string | null };
+
+const AI_IMAGE_TIMEOUT_MS = 90_000;
+const POLLINATIONS_TIMEOUT_MS = 60_000;
+const POLLINATIONS_RETRY_DELAY_MS = 30_000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), ms)),
+  ]);
+}
+
+async function invokeBouquetImageFunction(body: Record<string, string>): Promise<AiBouquetImageResult> {
+  try {
+    const { data, error } = await withTimeout(
+      supabase.functions.invoke('generate-bouquet-image', { body }),
+      AI_IMAGE_TIMEOUT_MS,
+    );
+    if (error) return { url: null, error: error.message || 'invoke_failed' };
+    const url = typeof data?.url === 'string' ? data.url.trim() : '';
+    if (!/^https:\/\//i.test(url)) {
+      return { url: null, error: typeof data?.error === 'string' ? data.error : 'no_url' };
+    }
+    return { url, error: null };
+  } catch (err) {
+    return { url: null, error: err instanceof Error ? err.message : 'unexpected_error' };
+  }
+}
+
+function promptSeed(prompt: string): number {
+  let hash = 0;
+  for (let i = 0; i < prompt.length; i++) hash = (hash * 31 + prompt.charCodeAt(i)) >>> 0;
+  return hash % 1_000_000;
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+    reader.onerror = () => reject(reader.error ?? new Error('read_failed'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+/**
+ * Ücretsiz yedek: Pollinations kullanıcının tarayıcısından (kendi IP limitiyle) çağrılır.
+ * fetch ile alınabilen görsel bucket'a kaydedilir; alınamazsa (ağ/CORS/timeout)
+ * yine de doğrudan URL döner — <img> etiketi CORS gerektirmediği için
+ * tarayıcı görseli yine de gösterebilir. URL hiç üretilemezse null döner.
+ */
+async function generateWithPollinations(prompt: string, seedKey?: string): Promise<AiBouquetImageResult> {
+  const pollinationsUrl =
+    `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}` +
+    `?width=768&height=768&nologo=true&enhance=false&seed=${promptSeed(seedKey || prompt)}`;
+  try {
+    let res = await withTimeout(fetch(pollinationsUrl), POLLINATIONS_TIMEOUT_MS);
+    if (res.status === 503 || res.status === 429 || res.status === 402) {
+      // Ücretsiz katman ~1 görsel/45 sn; Retry-After varsa onu bekle (üst sınır 50 sn).
+      const retryAfterSec = Number(res.headers.get('retry-after'));
+      const waitMs = Number.isFinite(retryAfterSec) && retryAfterSec > 0
+        ? Math.min(retryAfterSec * 1000, 50_000)
+        : POLLINATIONS_RETRY_DELAY_MS;
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+      res = await withTimeout(fetch(pollinationsUrl), POLLINATIONS_TIMEOUT_MS);
+    }
+    const contentType = res.headers.get('content-type') || '';
+    if (res.ok && contentType.startsWith('image/')) {
+      const image = await blobToBase64(await res.blob());
+      const stored = await invokeBouquetImageFunction({ image, mimeType: contentType });
+      return stored.url ? stored : { url: pollinationsUrl, error: null };
+    }
+    console.warn('Pollinations görsel döndürmedi, doğrudan URL denenecek:', res.status, contentType);
+    return { url: pollinationsUrl, error: null };
+  } catch (err) {
+    console.warn('Pollinations fetch başarısız, doğrudan URL denenecek:', err);
+    return { url: pollinationsUrl, error: null };
+  }
+}
+
+/**
+ * Temsili buket fotoğrafı üretir. Asla fırlatmaz; hata durumunda url: null döner.
+ * Sıra: Edge Function (Cloudflare FLUX → Gemini) → tarayıcıdan Pollinations yedeği.
+ */
+export async function generateAIWithPrompt(prompt: string, seedKey?: string): Promise<AiBouquetImageResult> {
+  const trimmed = prompt.trim();
+  if (!trimmed) return { url: null, error: 'empty_prompt' };
+  const primary = await invokeBouquetImageFunction({ prompt: trimmed });
+  if (primary.url) return primary;
+  const fallback = await generateWithPollinations(trimmed, seedKey);
+  if (fallback.url) return fallback;
+  return { url: null, error: [primary.error, fallback.error].filter(Boolean).join(',') };
+}
+
 export function buildCartProductFromPreview(
   intent: MeaningfulBouquetIntent,
   preview: CuratedBouquetPreview,
   cardNote: string,
   cardHistory: GreetingCardHistoryEntry[] = [],
+  aiGeneratedImageUrl: string | null = null,
 ): Product {
   const items: CustomBouquetLineItem[] = preview.picks.map((p) => ({
     id: p.flower.id,
     name: p.flower.name,
     quantity: p.quantity,
-    unitPrice: Number(p.flower.price) || 0,
+    unitPrice: p.unitPrice,
+    imageUrl: (p.imageUrl || '').trim() || null,
   }));
 
-  const firstImage =
-    preview.picks[0]?.flower.image_url ||
-    'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500';
+  const aiImage = (aiGeneratedImageUrl || '').trim() || null;
+  const firstImage = aiImage ?? items.find((item) => item.imageUrl)?.imageUrl ?? '';
 
   const bouquetName =
     intent.purpose && intent.recipient
@@ -955,17 +1353,26 @@ export function buildCartProductFromPreview(
     bouquetName,
     items,
     wrapper: preview.wrapper
-      ? { name: preview.wrapper.name, price: Number(preview.wrapper.price) || 0 }
+      ? {
+          name: preview.wrapper.name,
+          price: Number(preview.wrapper.price) || 0,
+          colorHex: (preview.wrapper.color_hex || '').trim() || null,
+        }
       : null,
-    vase: preview.vase && Number(preview.vase.price) > 0
-      ? { name: preview.vase.name, price: Number(preview.vase.price) || 0 }
-      : preview.vase
-        ? { name: preview.vase.name, price: Number(preview.vase.price) || 0 }
+    vase:
+      preview.vase && Number(preview.vase.price) > 0
+        ? {
+            name: preview.vase.name,
+            price: Number(preview.vase.price) || 0,
+            imageUrl: (preview.vase.image_url || '').trim() || null,
+          }
         : null,
     cardNote: cardNote.trim() || undefined,
     cardTone: intent.cardTone,
     cardHistory: cardHistory.length ? cardHistory : undefined,
     meaningfulContext: { ...intent },
+    arrangement: preview.arrangement,
+    aiGeneratedImageUrl: aiImage,
   };
 
   return {
@@ -974,7 +1381,7 @@ export function buildCartProductFromPreview(
     slug: `meaningful-bouquet-${Date.now()}`,
     categoryId: 'custom',
     price: preview.grandTotal,
-    images: [firstImage],
+    images: firstImage ? [firstImage] : [],
     description: `${preview.totalStems} sap · anlamlı özel aranjman`,
     longDescription: preview.meaningSummary.join(' · ') || bouquetName,
     ingredients: items.map((i) => `${i.name} (${i.quantity} Adet)`),
@@ -986,6 +1393,25 @@ export function buildCartProductFromPreview(
     isCustomBouquet: true,
     customBouquetDetails: details,
   };
+}
+
+/** Önizleme yeniden üretilsin mi kararı: niyet değişince anahtar değişir, ambalaj/vazo hariç. */
+export function intentCurationKey(intent: MeaningfulBouquetIntent): string {
+  return JSON.stringify({
+    purpose: intent.purpose ?? null,
+    purposeNote: intent.purposeNote ?? '',
+    recipient: intent.recipient ?? null,
+    recipientCustom: intent.recipientCustom ?? '',
+    colorPreference: intent.colorPreference ?? null,
+    colorFreeText: intent.colorFreeText ?? '',
+    seasonalCharacter: intent.seasonalCharacter ?? null,
+    stemBudgetBand: intent.stemBudgetBand ?? null,
+    budgetAmountTry: intent.budgetAmountTry ?? null,
+    cardTone: intent.cardTone ?? null,
+    cardSpecialNote: intent.cardSpecialNote ?? '',
+    taste: intent.taste ?? null,
+    predictionStatus: intent.transparentPrediction?.status ?? null,
+  });
 }
 
 export function canAddPreviewToCart(preview: CuratedBouquetPreview): boolean {

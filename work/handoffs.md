@@ -56,11 +56,63 @@ Her el değiştirmede: **Kimden → Kime**, **Ne teslim edildi**, **Kısıtlar**
 | **Beklenen teslim — faz 2 (C)** | Dinamik chip soru motoru; şeffaf AI tahmin UX; gerçek envanter önerisi; simülasyon; tebrik kartı aksiyonları; `HomePage` “Kendi Hikayenin Çiçeğini Yarat / Buketini Tasarla” + `CustomBouquetPage` (`#/tasarla`) konumuna uyum |
 | **Beklenen teslim — faz 3 (D)** | §4.4 checklist; buket+kart sepete; checkout/PDF görünürlüğü; regresyon |
 | **Önkoşul** | H3 tamam; A3 `[DONE]`; kod yazımından önce mevcut yapı okundu |
-| **Kısıt** | Bu turda sayfa/servis **henüz değiştirilmedi**; hayali SKU yok; Supabase ref sabit; checklist + tahmin onayı olmadan sepete “tamam” yok |
+| **Kısıt** | Hayali SKU yok; Supabase ref sabit. Kod yazımı bu devir kapanırken H5’e taşındı. |
 | **Sahip** | `orchestrator-agent` orkestre eder; B → `data-integration-agent` + `bouquet-curation-agent`; C → orchestrator + curation + greeting-card; D → `verification-qa-agent` + data-integration |
-| **Görev kapısı** | Sıradaki: **B1** (sonra B2–B3); A4 bu turda state/handoff senkronu için `[IN_PROGRESS]` |
+| **Görev kapısı** | B1–B4, C1–C6, D2 `[DONE]`. Kapı D1 / D3 / D4 ve opsiyonel B5’e geçti. |
 
-**Durum:** **Açık / aktif devir** — faz 0 (mevcut kod okuma/rapor) bu turda; kodlama sonraki tur.
+**Durum:** **Kapatıldı** (2026-12-16). B–C ve sepete yazım (D2) indi. Doğrulama ve B5 aşağıdaki H5’te açık.
+
+---
+
+## H5 — Veri & önizleme hizası → QA (D1 / D3 / D4)
+
+| Alan | İçerik |
+|------|--------|
+| **Kimden** | `data-integration-agent` kapsamı (orkestratör uyguladı) |
+| **Kime** | `verification-qa-agent` (D1, D3, D4). B5 hâlâ kapalı. |
+| **Tarih** | 2026-12-16 |
+| **Teslim** | Adım 1–5: yükleme hatası ayrımı; gerçek görsel/fiyat/yerleşim önizlemesi; 0 fiyatlı vazo sepete yazılmıyor; boş görselde “Görsel yok”; koku / yapay-abartılı / Wiki anlamı için şema boşluğu notu |
+| **Dosyalar** | `meaningfulBouquetService.ts`, `types.ts` (`StemFlowerMatchHints.unavailableSchemaFields`, `InventoryMatchResult.schemaGaps`), `MeaningfulBouquetDrawer.tsx`, `CartPage.tsx` (yalnızca boş görsel kutusu) |
+| **Şema notu** | `stem_flowers` ve mevcut akışta koku, “Çok yapay/abartılı sevmez” ve Wiki anlamı alanı yok. Wiki (`supabaseData` / `wiki_entries`) okunmadı. B5 migration açılmadı. `meaningHint` şablon cümledir. |
+| **Kısıt** | Kart metni, soru UX’i, `GardenSimulationPage`, `CustomBouquetPage` ve `customBouquetService` imzaları bu turda değiştirilmedi. Hayali SKU ve yedek görsel URL yok. Supabase ref `ftsmqcgzpzjcebrdhysw`. |
+| **Açık** | **B5** (opsiyonel, onaysız), **D1**, **D3**, **D4** |
+| **Sahip** | Main Agent. Sıradaki iş QA; B5 ancak ayrıca onaylanırsa `data-integration-agent`. |
+| **Görev** | Bu turun 1–6 adımı teslim. Derleme sonucu sohbet raporunda. |
+
+**Durum:** **Teslim edildi / QA bekliyor.** B5 bu devirle açılmaz.
+
+---
+
+## H6 — Demet sahnesi (önizleme + sepet/checkout)
+
+| Alan | İçerik |
+|------|--------|
+| **Kimden** | Main Agent, `sim-data-integration` dalı (yarım kalan envanter hizası üzerine) |
+| **Kime** | Aynı dal; QA (D1 / D3 / D4) hâlâ açık |
+| **Tarih** | 2026-12-16 |
+| **Teslim** | `BouquetArrangementScene`: gerçek sap `image_url`, adede göre, görünür üst sınır 9, kalan `+N sap`. Alttan yelpaze: klasik dar / dağınık geniş. Ambalaj `color_hex`, vazo `image_url`. Sepet ve checkout özeti `isCustomBouquet` için aynı compact sahne. |
+| **Dosyalar** | `BouquetArrangementScene.tsx`, `MeaningfulBouquetDrawer.tsx`, `meaningfulBouquetService.ts`, `types.ts`, `CartPage.tsx`, `CheckoutPage.tsx`, `CustomBouquetPage.tsx` |
+| **Kısıt** | Yeni stok fotoğrafı ve yedek URL yok. 0 fiyatlı vazo sepet satırına yazılmıyor. B5 açılmadı. |
+| **Sahip** | Main Agent |
+
+**Tamamlama (2026-12-16):** Klasik kubbe / dağınık geniş yelpaze ayrımı belirginleştirildi; ambalaj saplar önünde opak koni; `onError` ile kırık görsel yerine temiz fallback; boş sahnede “Görsel yok”; önizlemede liste sahnenin yanında, kalan sap metni. Dosyalar: `BouquetArrangementScene.tsx`, `MeaningfulBouquetDrawer.tsx`.
+
+**Ek (2026-12-16):** `OrderSuccessPage` ve `OrdersPage` özel buket satırları da `BouquetThumb` kullanıyor; `images[0]`/boş görsel fallback’leri temizlendi. D3 PDF tarafı hâlâ açık.
+
+**Durum:** Demet simülasyonu teslim. D1 / D3 / D4 ve B5 açık.
+
+---
+
+## H7 — Multimodal AI buket görseli (Edge Function: Cloudflare → Gemini, yedek: Pollinations)
+
+**Sahip:** Main Agent. **Girdi:** önizlemedeki gerçek envanter (`picks`, ambalaj, vazo, düzen).
+
+- `supabase/functions/generate-bouquet-image`: `{ prompt }` → Cloudflare Workers AI (`CLOUDFLARE_ACCOUNT_ID`/`CLOUDFLARE_API_TOKEN`, model `CLOUDFLARE_IMAGE_MODEL` varsayılan `@cf/black-forest-labs/flux-1-schnell`), sonra Gemini (`GEMINI_API_KEY`). `{ image, mimeType }` → tarayıcının Pollinations'tan aldığı görseli imza (JPEG/PNG/WebP) + 4 MB kontrolüyle kaydeder. Görseller public `images` bucket'ına `bouquet-ai/<uuid>.<ext>` olarak yüklenir. Anahtarlar tarayıcıya çıkmaz.
+- `meaningfulBouquetService.ts`: `buildBouquetImagePrompt`, `generateAIWithPrompt` (fırlatmaz, `{ url, error }`), `bouquetVisualKey`; `buildCartProductFromPreview` 5. parametre `aiGeneratedImageUrl`.
+- Drawer: yalnızca butonla üretim, iskelet loading, “temsili görsel” etiketi, hata uyarısı (sepet engellenmez), buket değişince görsel bayat sayılır ve sepete yazılmaz.
+- Sepet/checkout: `BouquetThumb` → `aiGeneratedImageUrl` varsa fotoğraf, yoksa/yüklenemezse demet sahnesi.
+
+**Açık:** Cloudflare secret'ları tanımlanınca ana yol devreye girer (şu an Pollinations yedeği çalışıyor). Kayıt modu herkese açık; kötüye kullanım riski için ileride auth/rate limit düşünülebilir. `OrderSuccessPage`/PDF hâlâ D3.
 
 ---
 
@@ -77,6 +129,8 @@ Her el değiştirmede: **Kimden → Kime**, **Ne teslim edildi**, **Kısıtlar**
 
 ```
 Analiz → CLAUDE.md → work/ → .claude/agents/ [H3 DONE]
-  → H4: B (tip/envanter) → C (tıklanabilir akış) → D (doğrulama/sepet)
+  → H4: B1–B4 + C1–C6 + D2 [DONE]
+  → H5: envanter/önizleme/sepet hizası + şema boşluğu notu [TESLİM]
+         açık: B5 (kapalı), D1, D3, D4
          ↑________________ orchestrator-agent ________________↑
 ```

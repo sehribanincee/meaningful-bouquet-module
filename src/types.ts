@@ -177,11 +177,17 @@ export type CustomBouquetLineItem = {
   name: string;
   quantity: number;
   unitPrice: number;
+  /** Gerçek stem_flowers.image_url. Yoksa null; yedek görsel yazılmaz. Eski sepetlerde olmayabilir. */
+  imageUrl?: string | null;
 };
 
 export type CustomBouquetAddon = {
   name: string;
   price: number;
+  /** bouquet_wrappers.color_hex. Eski kayıtlarda yok. */
+  colorHex?: string | null;
+  /** bouquet_vases.image_url. Eski kayıtlarda yok. */
+  imageUrl?: string | null;
 };
 
 export type GreetingCardHistoryEntry = {
@@ -204,6 +210,10 @@ export type CustomBouquetDetails = {
   cardHistory?: GreetingCardHistoryEntry[];
   /** Dinamik soru / şeffaf tahmin özeti (geriye uyumlu; eski sepetlerde yok) */
   meaningfulContext?: MeaningfulBouquetIntent;
+  /** Demet sahnesinin yelpaze düzeni. Eski sepetlerde yok. */
+  arrangement?: BouquetArrangementPreference | null;
+  /** Yapay zekâ ile üretilmiş temsili buket fotoğrafı (public URL). */
+  aiGeneratedImageUrl?: string | null;
 };
 
 /**
@@ -226,6 +236,11 @@ export type InventoryMatchResult = {
   meetsMinStemRule: boolean;
   unavailableRequests: string[];
   nearestAlternatives: InventoryMatchAlternative[];
+  /**
+   * Şemada olmadığı için SKU elemesine katılmayan sinyaller.
+   * Uydurma etiket veya Wiki okuması içermez.
+   */
+  schemaGaps?: string[];
   notes?: string;
 };
 
@@ -233,11 +248,17 @@ export type InventoryMatchResult = {
  * B3 geçici metadata kararı: anlam/renk/mevsim etiketleri şimdilik intent +
  * istemci eşleştirme ipuçlarında tutulur; DB’de stem_flowers kolonları yoksa
  * uydurma SKU yok — eşleştirme her zaman gerçek aktif/stoklu kayda bağlanır.
+ *
+ * `unavailableSchemaFields` tahmin değildir. Bu anahtarlar stem_flowers
+ * satırında ve mevcut akış şemasında yoktur; doluysa yalnızca “eşleştirilmedi”
+ * raporu içindir. Wiki (`wiki_entries` / `product_wiki_entries`) ürün kartına
+ * bağlıdır, sap kaydına değil. B5 onayı olmadan kolon veya okuma eklenmez.
  */
 export type StemFlowerMatchHints = {
   meaningTags?: string[];
   colorTags?: string[];
   seasonalTags?: Array<'yaz' | 'kis' | 'notr'>;
+  unavailableSchemaFields?: Array<'scent' | 'artificialAvoidance' | 'wikiMeaning'>;
 };
 
 export type Favorite = {

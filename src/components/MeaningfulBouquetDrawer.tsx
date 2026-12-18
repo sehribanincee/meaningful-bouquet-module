@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   X,
   Sparkles,
@@ -10,6 +10,8 @@ import {
   Check,
   ChevronRight,
   Flower2,
+  ImagePlus,
+  Loader2,
 } from 'lucide-react';
 import type {
   MeaningfulBouquetIntent,
@@ -44,15 +46,26 @@ import {
   applyPredictionToIntent,
   loadMeaningfulInventory,
   curateBouquetFromInventory,
+  withWrapperVaseSelection,
+  intentCurationKey,
   generateGreetingCardDraft,
   transformGreetingCard,
   requestAiGreetingCardText,
   buildCartProductFromPreview,
   canAddPreviewToCart,
+  bouquetVisualKey,
+  buildBouquetImagePrompt,
+  generateAIWithPrompt,
   type MeaningfulInventoryBundle,
   type CuratedBouquetPreview,
   type MeaningfulFlowStep,
 } from '../services/meaningfulBouquetService';
+import {
+  BouquetArrangementScene,
+  expandBouquetStems,
+  safeColorHex,
+  safeImageUrl,
+} from './BouquetArrangementScene';
 
 type Props = {
   open: boolean;
@@ -110,6 +123,9 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
   const [addedFlash, setAddedFlash] = useState(false);
   const [selectedWrapperId, setSelectedWrapperId] = useState<string | null | undefined>(undefined);
   const [selectedVaseId, setSelectedVaseId] = useState<string | null | undefined>(undefined);
+  const previewKeyRef = useRef<string | null>(null);
+  const [aiVisual, setAiVisual] = useState<AiVisualState>({ status: 'idle' });
+  const aiRequestRef = useRef(0);
 
 
   useEffect(() => {
@@ -118,8 +134,15 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
     setLoadingInv(true);
     setInvError(null);
     loadMeaningfulInventory()
-      .then((bundle) => {
-        if (!cancelled) setInventory(bundle);
+      .then((result) => {
+        if (cancelled) return;
+        if (result.error) {
+          setInventory(null);
+          setInvError(result.error);
+          return;
+        }
+        setInventory(result.bundle);
+        setInvError(null);
       })
       .catch(() => {
         if (!cancelled) setInvError('Envanter yüklenemedi. Lütfen tekrar dene.');
@@ -175,6 +198,51 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
     return preview.flowersTotal + wrapperCost + vaseCost;
   }, [preview, activeWrapper, activeVase]);
 
+  useEffect(() => {
+    if (!open || step !== 'preview' || !inventory || invError) return;
+    if (getNextCriticalQuestion(intent)) return;
+    const key = intentCurationKey(intent);
+    if (previewKeyRef.current === key) return;
+    const result = curateBouquetFromInventory(intent, inventory);
+    previewKeyRef.current = key;
+    setPreview(result);
+    const draft = generateGreetingCardDraft(intent, result);
+    setCardText(draft);
+    setCardHistory([{ action: 'generate', text: draft, createdAt: new Date().toISOString() }]);
+    setSelectedWrapperId(undefined);
+    setSelectedVaseId(undefined);
+  }, [open, step, intent, inventory, invError]);
+
+  useEffect(() => {
+    if (!inventory) return;
+    setPreview((prev) => {
+      if (!prev) return prev;
+      const wrapper =
+        selectedWrapperId === undefined
+          ? prev.wrapper
+          : selectedWrapperId === null
+            ? null
+            : inventory.wrappers.find((w) => w.id === selectedWrapperId) ?? null;
+      const vase =
+        selectedVaseId === undefined
+          ? prev.vase
+          : selectedVaseId === null
+            ? null
+            : inventory.vases.find((v) => v.id === selectedVaseId) ?? null;
+      const next = withWrapperVaseSelection(prev, wrapper, vase);
+      if (
+        next.wrapper?.id === prev.wrapper?.id &&
+        next.vase?.id === prev.vase?.id &&
+        next.grandTotal === prev.grandTotal &&
+        next.match.selectedWrapperId === prev.match.selectedWrapperId &&
+        next.match.selectedVaseId === prev.match.selectedVaseId
+      ) {
+        return prev;
+      }
+      return next;
+    });
+  }, [selectedWrapperId, selectedVaseId, inventory]);
+
   const goNext = () => {
     const idx = STEP_ORDER.indexOf(step);
     if (step === 'taste' && tasteSteps.length === 0) {
@@ -195,18 +263,11 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
       setClarification(blocking);
       return;
     }
-    if (!inventory) {
-      setInvError('Envanter henüz hazır değil.');
+    if (invError || !inventory) {
+      if (!invError) setInvError('Envanter henüz hazır değil.');
       return;
     }
-    const result = curateBouquetFromInventory(intent, inventory);
-    setPreview(result);
-    const draft = generateGreetingCardDraft(intent, result);
-    setCardText(draft);
-    setCardHistory([{ action: 'generate', text: draft, createdAt: new Date().toISOString() }]);
     setStep('preview');
-    setSelectedWrapperId(undefined);
-    setSelectedVaseId(undefined);
   };
 
   const acceptPrediction = () => {
@@ -249,17 +310,32 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
     setCardHistory((h) => [...h, historyEntry]);
   };
 
+  const cartPreview = useMemo(
+    () => (preview ? withWrapperVaseSelection(preview, activeWrapper, activeVase) : null),
+    [preview, activeWrapper, activeVase],
+  );
+  const visualKey = useMemo(() => (cartPreview ? bouquetVisualKey(cartPreview) : null), [cartPreview]);
+  const aiImageUrl =
+    aiVisual.status === 'ready' && aiVisual.key === visualKey ? aiVisual.url : null;
+
+  const generateAiVisual = async () => {
+    if (!cartPreview || !visualKey || cartPreview.picks.length === 0) return;
+    const requestId = ++aiRequestRef.current;
+    const key = visualKey;
+    setAiVisual({ status: 'loading', key });
+    const { url } = await generateAIWithPrompt(buildBouquetImagePrompt(cartPreview), key);
+    if (requestId !== aiRequestRef.current) return;
+    setAiVisual(url ? { status: 'ready', key, url } : { status: 'error', key });
+  };
+
+  const handleAiImageError = () => {
+    if (aiVisual.status === 'ready') setAiVisual({ status: 'error', key: aiVisual.key });
+  };
+
   const handleAddToCart = () => {
     if (!preview || !canAddPreviewToCart(preview)) return;
-    const customPreview: CuratedBouquetPreview = {
-      ...preview,
-      wrapper: activeWrapper,
-      vase: activeVase,
-      wrapperPrice: activeWrapper ? Number(activeWrapper.price) || 0 : 0,
-      vasePrice: activeVase ? Number(activeVase.price) || 0 : 0,
-      grandTotal: activeGrandTotal,
-    };
-    const product = buildCartProductFromPreview(intent, customPreview, cardText, cardHistory);
+    const customPreview = withWrapperVaseSelection(preview, activeWrapper, activeVase);
+    const product = buildCartProductFromPreview(intent, customPreview, cardText, cardHistory, aiImageUrl);
     onAddToCart(product, 1);
     setAddedFlash(true);
     setTimeout(() => {
@@ -311,6 +387,11 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
             <div className="flex items-start gap-2 text-sm text-red-700 bg-red-50 border border-red-100 rounded-2xl p-3">
               <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
               {invError}
+            </div>
+          )}
+          {inventory && !loadingInv && !invError && inventory.stems.length === 0 && (
+            <div className="text-sm text-sand-700 bg-sand-50 border border-sand-200 rounded-2xl p-3">
+              Aktif ve stoklu sap çiçeği bulunamadı. Hayali çiçek eklenmedi.
             </div>
           )}
 
@@ -626,34 +707,27 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
                 </div>
               )}
               <p className="text-xs text-sand-500 mb-3">{preview.match.notes}</p>
-
-              <div className="grid grid-cols-3 gap-2 mb-4">
-                {preview.picks.map((p) => (
-                  <div
-                    key={p.flower.id}
-                    className="rounded-2xl border border-sand-200 overflow-hidden bg-white"
-                  >
-                    <div
-                      className="aspect-square bg-sand-100 bg-cover bg-center"
-                      style={{
-                        backgroundImage: p.flower.image_url
-                          ? `url(${p.flower.image_url})`
-                          : undefined,
-                      }}
-                    />
-                    <div className="p-2">
-                      <p className="text-xs font-semibold text-sand-800 line-clamp-2">{p.flower.name}</p>
-                      <p className="text-[11px] text-sand-500">{p.quantity} sap · ₺{p.flower.price}</p>
-                      <p className="text-[10px] text-brand-700 mt-1 line-clamp-2">{p.meaningHint}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <ArrangementPreview
+                preview={preview}
+                visual={
+                  aiVisual.status === 'loading' ? (
+                    <AiVisualSkeleton />
+                  ) : aiImageUrl ? (
+                    <AiVisualImage url={aiImageUrl} onError={handleAiImageError} />
+                  ) : null
+                }
+              />
+              <AiVisualControls
+                state={aiVisual}
+                currentKey={visualKey}
+                canGenerate={preview.picks.length > 0}
+                onGenerate={generateAiVisual}
+              />
 
               <div className="space-y-3 mb-4 text-sm text-sand-700 bg-sand-50/80 border border-sand-200 rounded-2xl p-3">
   <div>
     <label className="block text-xs font-semibold text-sand-600 mb-1">
-      Ambalaj (önerilen: {preview.wrapper?.name || 'Yok'})
+      Ambalaj: {activeWrapper?.name || 'Yok'}
     </label>
     <select
       className="w-full rounded-xl border border-sand-200 bg-white px-3 py-2 text-sm text-sand-800"
@@ -678,7 +752,7 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
 
   <div>
     <label className="block text-xs font-semibold text-sand-600 mb-1">
-      Vazo (önerilen: {preview.vase?.name || 'Yok'})
+      Vazo: {activeVase?.name || 'Yok'}
     </label>
     <select
       className="w-full rounded-xl border border-sand-200 bg-white px-3 py-2 text-sm text-sand-800"
@@ -810,6 +884,148 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
             </button>
           )}
         </footer>
+      </div>
+    </div>
+  );
+}
+
+type AiVisualState =
+  | { status: 'idle' }
+  | { status: 'loading'; key: string }
+  | { status: 'ready'; key: string; url: string }
+  | { status: 'error'; key: string };
+
+function AiVisualSkeleton() {
+  return (
+    <div
+      className="relative flex aspect-square w-full flex-col items-center justify-center gap-2 overflow-hidden rounded-3xl border border-sand-200 bg-gradient-to-br from-sand-100 via-brand-50 to-sand-100 animate-pulse"
+      role="status"
+      aria-live="polite"
+    >
+      <Loader2 className="h-6 w-6 animate-spin text-brand-600" />
+      <span className="text-xs font-medium text-sand-600">Buket görseli oluşturuluyor…</span>
+    </div>
+  );
+}
+
+function AiVisualImage({ url, onError }: { url: string; onError: () => void }) {
+  return (
+    <figure className="overflow-hidden rounded-3xl border border-sand-200 bg-white">
+      <img
+        src={url}
+        alt="Yapay zekâ ile oluşturulmuş temsili buket fotoğrafı"
+        className="aspect-square w-full object-cover"
+        onError={onError}
+      />
+      <figcaption className="px-3 py-1.5 text-[11px] text-sand-500">
+        Yapay zekâ temsili görsel
+      </figcaption>
+    </figure>
+  );
+}
+
+function AiVisualControls({
+  state,
+  currentKey,
+  canGenerate,
+  onGenerate,
+}: {
+  state: AiVisualState;
+  currentKey: string | null;
+  canGenerate: boolean;
+  onGenerate: () => void;
+}) {
+  const loading = state.status === 'loading';
+  const stale = state.status === 'ready' && state.key !== currentKey;
+  const current = state.status === 'ready' && !stale;
+  const label = loading
+    ? 'Görsel oluşturuluyor…'
+    : state.status === 'error'
+      ? 'Tekrar dene'
+      : stale
+        ? 'Görseli güncelle'
+        : current
+          ? 'Yeniden oluştur'
+          : 'Buketi Yapay Zeka ile Görselleştir';
+
+  return (
+    <div className="mb-4 space-y-2">
+      {state.status === 'error' && (
+        <p className="flex items-start gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          <AlertCircle className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" />
+          Aranjman listesi hazırlandı, görsel oluşturulamadı. Sepete ekleyerek devam edebilirsin.
+        </p>
+      )}
+      {stale && (
+        <p className="rounded-xl border border-sand-200 bg-sand-50 px-3 py-2 text-xs text-sand-600">
+          Buket değişti; önceki görsel güncel değil ve sepete eklenmeyecek.
+        </p>
+      )}
+      <button
+        type="button"
+        onClick={onGenerate}
+        disabled={loading || !canGenerate}
+        className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-brand-200 bg-white px-3 py-2 text-sm font-semibold text-brand-700 hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-60"
+      >
+        {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlus className="h-4 w-4" />}
+        {label}
+      </button>
+      {state.status === 'idle' && (
+        <p className="text-[11px] text-sand-500">
+          Görsel yalnızca bu butona bastığında üretilir; adet veya seçim değişince otomatik üretilmez.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function ArrangementPreview({ preview, visual }: { preview: CuratedBouquetPreview; visual?: ReactNode }) {
+  const arrangement = preview.arrangement;
+  const stems = preview.picks.map((pick) => ({
+    name: pick.flower.name,
+    quantity: pick.quantity,
+    imageUrl: safeImageUrl(pick.imageUrl),
+  }));
+  const { visible, total, hidden } = expandBouquetStems(stems);
+
+  return (
+    <div className="mb-4">
+      <p className="text-[11px] font-semibold uppercase tracking-wide text-sand-500 mb-2">
+        Yerleşim · {arrangement || 'Düzen tercihi yok'}
+      </p>
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_11rem] sm:items-start">
+        {visual ?? <BouquetArrangementScene
+          stems={stems}
+          arrangement={arrangement}
+          wrapperColorHex={safeColorHex(preview.wrapper?.color_hex)}
+          vaseImageUrl={safeImageUrl(preview.vase?.image_url)}
+        />}
+        <div className="rounded-2xl border border-sand-200 bg-white/80 p-3">
+          <p className="text-xs font-semibold text-sand-800">Toplam {total} sap</p>
+          {!visual && hidden > 0 && (
+            <p className="mt-0.5 text-[11px] text-sand-500">
+              Sahnede {visible.length} sap çizildi, {hidden} sap daha var.
+            </p>
+          )}
+          <ul className="mt-2 space-y-1.5">
+            {preview.picks.map((pick) => (
+              <li key={pick.flower.id} className="text-xs text-sand-700">
+                <span className="font-semibold text-sand-800">{pick.flower.name}</span>
+                <span className="block text-[11px] text-sand-500">
+                  {pick.quantity} sap · ₺{pick.unitPrice}
+                </span>
+                {pick.meaningHint ? (
+                  <span className="block text-[11px] text-brand-700">{pick.meaningHint}</span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 border-t border-sand-100 pt-2 text-[11px] text-sand-500">
+            Ambalaj: {preview.wrapper?.name || 'Yok'}
+            <br />
+            Vazo: {preview.vase?.name || 'Yok'}
+          </p>
+        </div>
       </div>
     </div>
   );

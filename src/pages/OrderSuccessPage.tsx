@@ -1,6 +1,7 @@
 import { CheckCircle2, Package, Truck, Home, ArrowRight, MessageCircle } from 'lucide-react';
 import type { Route, OrderInfo } from '../types';
 import Breadcrumbs from '../components/Breadcrumbs';
+import BouquetThumb from '../components/BouquetThumb';
 import { openWhatsApp } from '../services/whatsappService';
 import { useEffect, useState } from 'react';
 import { supabase } from '../supabaseClient';
@@ -154,17 +155,29 @@ export default function OrderSuccessPage({ order, navigate, onPlaceOrder }: Prop
         <h2 className="font-display text-xl font-bold text-sand-900 mb-4">Sipariş Detayları</h2>
 
         <div className="space-y-3 mb-4">
-          {localOrder.items?.map((item: any) => (
+          {localOrder.items?.map((item: any) => {
+            const isCustom = item.isCustomBouquet || item.is_custom_bouquet || item.product?.isCustomBouquet;
+            const customDetails = item.customBouquetDetails || item.custom_bouquet_details || item.product?.customBouquetDetails;
+            return (
             <div key={item.product.id} className="flex gap-3 text-sm">
               <div className="w-14 h-14 rounded-lg overflow-hidden bg-sand-100 flex-shrink-0">
-                <img src={item.product.images?.[0] || ''} alt="" className="w-full h-full object-cover" />
+                {isCustom ? (
+                  <BouquetThumb details={customDetails} />
+                ) : item.product.images?.[0] ? (
+                  <img src={item.product.images[0]} alt="" className="w-full h-full object-cover" />
+                ) : (
+                  <span className="flex h-full w-full items-center justify-center text-[9px] font-medium text-sand-500">
+                    Görsel yok
+                  </span>
+                )}
               </div>
               <div className="flex-1">
                 <p className="font-medium text-sand-800">{item.product.name}</p>
                 <p className="text-sand-500">x{item.quantity}</p>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
         <div className="border-t border-sand-100 pt-4 space-y-2 text-sm">
           <div className="flex justify-between text-sand-600">

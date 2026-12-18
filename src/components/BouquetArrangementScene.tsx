@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { BouquetArrangementPreference, CustomBouquetDetails } from '../types';
 
 /** Sahnede çizilen sap üst sınırı. Kalan adet metinle yazılır. */
@@ -12,18 +13,21 @@ export type BouquetSceneStem = {
 type Spread = {
   maxDeg: number;
   lengthScale: number;
+  /** Klasikte orta saplar uzun, kenarlar kısa: kubbe. */
+  domeDrop: number;
   lengthJitter: number;
   angleJitter: number;
+  bloomJitter: number;
 };
 
 function spreadFor(arrangement: BouquetArrangementPreference | null): Spread {
   if (arrangement === 'Düzenli & klasik') {
-    return { maxDeg: 18, lengthScale: 0.94, lengthJitter: 0, angleJitter: 0 };
+    return { maxDeg: 20, lengthScale: 0.96, domeDrop: 0.14, lengthJitter: 0, angleJitter: 0, bloomJitter: 0 };
   }
   if (arrangement === 'Doğal & dağınık') {
-    return { maxDeg: 52, lengthScale: 0.84, lengthJitter: 0.16, angleJitter: 11 };
+    return { maxDeg: 54, lengthScale: 0.86, domeDrop: 0, lengthJitter: 0.16, angleJitter: 12, bloomJitter: 0.18 };
   }
-  return { maxDeg: 32, lengthScale: 0.9, lengthJitter: 0.04, angleJitter: 2 };
+  return { maxDeg: 34, lengthScale: 0.92, domeDrop: 0.06, lengthJitter: 0.05, angleJitter: 3, bloomJitter: 0.06 };
 }
 
 function signedNoise(index: number): number {
@@ -31,14 +35,25 @@ function signedNoise(index: number): number {
   return n / 3;
 }
 
+/** Geçerli #rgb / #rrggbb değerini #rrggbb olarak döndürür; değilse null. */
 export function safeColorHex(value: string | null | undefined): string | null {
   const v = (value || '').trim();
-  return /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(v) ? v : null;
+  if (/^#[0-9a-fA-F]{6}$/.test(v)) return v.toLowerCase();
+  if (/^#[0-9a-fA-F]{3}$/.test(v)) {
+    return `#${v
+      .slice(1)
+      .split('')
+      .map((c) => c + c)
+      .join('')}`.toLowerCase();
+  }
+  return null;
 }
 
+/** Yalnızca kayıttaki gerçek URL; boş veya desteklenmeyen şema null olur. Yedek URL yok. */
 export function safeImageUrl(value: string | null | undefined): string | null {
   const v = (value || '').trim();
-  return v || null;
+  if (!v) return null;
+  return /^(https?:\/\/|\/\/|\/|\.\/|data:image\/)/i.test(v) ? v : null;
 }
 
 /** Adede göre sapları karıştırarak genişletir; görünenleri üst sınırda keser. */
@@ -101,22 +116,47 @@ export function BouquetArrangementScene({
   vaseImageUrl,
   variant = 'stage',
 }: Props) {
+  const [failedUrls, setFailedUrls] = useState<ReadonlySet<string>>(() => new Set());
+  const markFailed = (url: string) =>
+    setFailedUrls((prev) => (prev.has(url) ? prev : new Set(prev).add(url)));
+  const usable = (url: string | null | undefined) => {
+    const safe = safeImageUrl(url);
+    return safe && !failedUrls.has(safe) ? safe : null;
+  };
+
   const compact = variant === 'compact';
   const spread = spreadFor(arrangement);
   const { visible, hidden, total } = expandBouquetStems(stems);
   const hex = safeColorHex(wrapperColorHex);
-  const vase = safeImageUrl(vaseImageUrl);
+  const vase = usable(vaseImageUrl);
   const count = visible.length;
-  const bloom = compact ? 16 : 56;
-  const pivotBottom = vase ? (compact ? '28%' : '26%') : hex ? (compact ? '20%' : '22%') : compact ? '10%' : '12%';
+  const baseBloom = compact ? 16 : 56;
+  const pivotBottom = vase ? (compact ? '30%' : '28%') : hex ? (compact ? '18%' : '20%') : compact ? '10%' : '12%';
+
+  const frameClass = compact
+    ? 'relative h-full w-full overflow-hidden bg-[#f6f1ea]'
+    : 'relative h-72 w-full overflow-hidden rounded-3xl border border-sand-200 bg-[#f6f1ea]';
+
+  if (count === 0) {
+    return (
+      <div className={`${frameClass} flex items-center justify-center`} aria-label="Buket görseli yok">
+        <span
+          className={
+            compact
+              ? 'px-1 text-center text-[9px] font-medium leading-tight text-sand-500'
+              : 'text-sm font-medium text-sand-500'
+          }
+        >
+          Görsel yok
+        </span>
+      </div>
+    );
+  }
 
   return (
     <div
-      className={
-        compact
-          ? 'relative h-full w-full overflow-hidden bg-[#f6f1ea]'
-          : 'relative h-72 w-full overflow-hidden rounded-3xl border border-sand-200 bg-[#f6f1ea]'
-      }
+      className={frameClass}
+      role="img"
       aria-label={
         hidden > 0
           ? `Buket sahnesi, ${count} sap görünüyor, ${hidden} sap daha`
@@ -127,28 +167,18 @@ export function BouquetArrangementScene({
         <img
           src={vase}
           alt=""
+          onError={() => markFailed(vase)}
           className="pointer-events-none absolute bottom-0 left-1/2 z-[2] -translate-x-1/2 object-contain object-bottom"
-          style={{ height: compact ? '48%' : '40%', width: compact ? '78%' : '46%' }}
-        />
-      )}
-      {hex && (
-        <div
-          aria-hidden
-          className="absolute left-1/2 z-[3] -translate-x-1/2"
-          style={{
-            bottom: vase ? (compact ? '16%' : '12%') : compact ? '4%' : '6%',
-            width: compact ? '68%' : '48%',
-            height: compact ? '36%' : '38%',
-            background: `linear-gradient(180deg, ${hex}cc, ${hex})`,
-            clipPath: 'polygon(20% 0%, 80% 0%, 100% 100%, 0% 100%)',
-          }}
+          style={{ height: compact ? '42%' : '38%', width: compact ? '78%' : '46%' }}
         />
       )}
       {visible.map((stem, index) => {
         const t = count <= 1 ? 0 : (index / (count - 1)) * 2 - 1;
         const angle = t * spread.maxDeg + signedNoise(index) * spread.angleJitter;
-        const length = spread.lengthScale + signedNoise(index + 2) * spread.lengthJitter;
-        const url = safeImageUrl(stem.imageUrl);
+        const length =
+          spread.lengthScale - spread.domeDrop * t * t + signedNoise(index + 2) * spread.lengthJitter;
+        const bloom = Math.round(baseBloom * (1 + signedNoise(index + 4) * spread.bloomJitter));
+        const url = usable(stem.imageUrl);
         return (
           <div
             key={`${stem.name}-${index}`}
@@ -166,12 +196,13 @@ export function BouquetArrangementScene({
             <div
               aria-hidden
               className="absolute bottom-0 left-1/2 w-[2px] -translate-x-1/2 bg-emerald-900/65"
-              style={{ height: '72%' }}
+              style={{ height: '78%' }}
             />
             {url ? (
               <img
                 src={url}
                 alt={stem.name}
+                onError={() => markFailed(url)}
                 className="absolute left-1/2 top-0 -translate-x-1/2 rounded-full border border-white bg-sand-100 object-cover shadow-sm"
                 style={{ width: bloom, height: bloom }}
               />
@@ -185,12 +216,31 @@ export function BouquetArrangementScene({
           </div>
         );
       })}
+      {hex && (
+        <div
+          aria-hidden
+          className="absolute left-1/2 z-[40] -translate-x-1/2"
+          style={{
+            bottom: vase ? (compact ? '18%' : '16%') : compact ? '2%' : '4%',
+            width: compact ? '62%' : '40%',
+            height: compact ? '30%' : '30%',
+            backgroundColor: hex,
+            backgroundImage: 'linear-gradient(90deg, rgba(0,0,0,0.08), rgba(255,255,255,0.12) 50%, rgba(0,0,0,0.08))',
+            clipPath: 'polygon(0% 0%, 100% 0%, 60% 100%, 40% 100%)',
+          }}
+        >
+          <div
+            className="absolute left-1/2 -translate-x-1/2 bg-white/70"
+            style={{ top: '52%', width: '34%', height: compact ? 2 : 4 }}
+          />
+        </div>
+      )}
       {hidden > 0 && (
         <span
           className={
             compact
-              ? 'absolute right-0.5 top-0.5 z-40 rounded bg-white/90 px-1 text-[9px] font-semibold leading-tight text-sand-700'
-              : 'absolute right-3 top-3 z-40 rounded-full bg-white/95 px-2.5 py-1 text-xs font-semibold text-sand-800 shadow-sm'
+              ? 'absolute right-0.5 top-0.5 z-50 rounded bg-white/90 px-1 text-[9px] font-semibold leading-tight text-sand-700'
+              : 'absolute right-3 top-3 z-50 rounded-full bg-white/95 px-2.5 py-1 text-xs font-semibold text-sand-800 shadow-sm'
           }
         >
           +{hidden} sap

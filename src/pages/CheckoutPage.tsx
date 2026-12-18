@@ -1,7 +1,7 @@
 import { useState, useEffect,useRef } from 'react';
 import { ChevronLeft, CreditCard, MapPin, Check, Lock, BookmarkCheck, Calendar, Clock, Info, RefreshCw, Truck, Sparkles } from 'lucide-react';
 import type { CartItem, Route, OrderInfo } from '../types';
-import { BouquetArrangementScene, sceneFromCustomDetails } from '../components/BouquetArrangementScene';
+import BouquetThumb from '../components/BouquetThumb';
 import Breadcrumbs from '../components/Breadcrumbs';
 import { CITIES_DATA, fetchDistrictsByCity } from '../services/dataFetching';
 import type { City, District } from '../services/dataFetching';
@@ -1124,12 +1124,11 @@ const handleOpenCheckout = () => {
             <div className="space-y-3 max-h-48 overflow-y-auto mb-4">
               {items.map((item) => {
                 const isCustom = Boolean(item.product.isCustomBouquet);
-                const bouquetScene = isCustom ? sceneFromCustomDetails(item.product.customBouquetDetails) : null;
                 return (
                 <div key={item.product.id} className="flex gap-3 text-sm">
                   <div className={`${isCustom ? 'w-16 h-16' : 'w-12 h-12'} rounded-lg overflow-hidden bg-sand-100 flex-shrink-0`}>
-                    {bouquetScene ? (
-                      <BouquetArrangementScene variant="compact" {...bouquetScene} />
+                    {isCustom ? (
+                      <BouquetThumb details={item.product.customBouquetDetails} />
                     ) : item.product.images?.[0] ? (
                       <img src={item.product.images[0]} alt="" className="w-full h-full object-cover" />
                     ) : (

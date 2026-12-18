@@ -212,6 +212,8 @@ export type CustomBouquetDetails = {
   meaningfulContext?: MeaningfulBouquetIntent;
   /** Demet sahnesinin yelpaze düzeni. Eski sepetlerde yok. */
   arrangement?: BouquetArrangementPreference | null;
+  /** Yapay zekâ ile üretilmiş temsili buket fotoğrafı (public URL). */
+  aiGeneratedImageUrl?: string | null;
 };
 
 /**

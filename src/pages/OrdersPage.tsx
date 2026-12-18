@@ -5,6 +5,7 @@ import { supabase } from "../supabaseClient";
 import { generateInvoicePDF } from "../services/pdfService";
 import { openWhatsApp } from "../services/whatsappService";
 import ReviewModal from '../components/ReviewModal';
+import BouquetThumb from '../components/BouquetThumb';
 import { sendCancellationStatusEmail } from '../services/emailService';
 
 interface OrdersPageProps {
@@ -468,12 +469,17 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ orders: initialOrders, n
                 <div className="divide-y divide-gray-100">
                   {rawItems.length > 0 ? (
                     rawItems.map((item: any, index: number) => {
-                      const imageUrl =
-                        item.image ||
-                        item.image_url ||
-                        item.product?.images?.[0] ||
-                        item.product?.image ||
-                        item.images?.[0];
+                      // 🌸 Buket Detay Kontrolü
+                      const isCustom = item.isCustomBouquet || item.is_custom_bouquet || item.product?.isCustomBouquet;
+                      const details = item.customBouquetDetails || item.custom_bouquet_details || item.product?.customBouquetDetails;
+
+                      const imageUrl = isCustom
+                        ? null
+                        : item.image ||
+                          item.image_url ||
+                          item.product?.images?.[0] ||
+                          item.product?.image ||
+                          item.images?.[0];
 
                       const fullName =
                         item.title ||
@@ -510,10 +516,6 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ orders: initialOrders, n
 
                       const quantity = Number(item.quantity || item.count || 1);
 
-                      // 🌸 Buket Detay Kontrolü
-                      const isCustom = item.isCustomBouquet || item.is_custom_bouquet || item.product?.isCustomBouquet;
-                      const details = item.customBouquetDetails || item.custom_bouquet_details || item.product?.customBouquetDetails;
-
                       // 🌸 Ürün slug ve ürün sayfasına gitme fonksiyonu
                       const productSlug = item.product?.slug || item.slug || item.product_id;
                       const handleProductClick = () => {
@@ -530,7 +532,11 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ orders: initialOrders, n
                       return (
                         <div key={index} className="py-3 flex items-center justify-between gap-4">
                           <div className="flex items-center gap-4">
-                            {imageUrl ? (
+                            {isCustom ? (
+                              <span className="block w-14 h-14 overflow-hidden rounded-lg border">
+                                <BouquetThumb details={details} />
+                              </span>
+                            ) : imageUrl ? (
                               <img src={imageUrl} alt={fullName} className="w-14 h-14 object-cover rounded-lg border" />
                             ) : (
                               <div className="w-14 h-14 bg-pink-50 rounded-lg border flex items-center justify-center text-xl">🌸</div>

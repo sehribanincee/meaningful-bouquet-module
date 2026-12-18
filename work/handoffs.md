@@ -95,7 +95,24 @@ Her el değiştirmede: **Kimden → Kime**, **Ne teslim edildi**, **Kısıtlar**
 | **Kısıt** | Yeni stok fotoğrafı ve yedek URL yok. 0 fiyatlı vazo sepet satırına yazılmıyor. B5 açılmadı. |
 | **Sahip** | Main Agent |
 
+**Tamamlama (2026-12-16):** Klasik kubbe / dağınık geniş yelpaze ayrımı belirginleştirildi; ambalaj saplar önünde opak koni; `onError` ile kırık görsel yerine temiz fallback; boş sahnede “Görsel yok”; önizlemede liste sahnenin yanında, kalan sap metni. Dosyalar: `BouquetArrangementScene.tsx`, `MeaningfulBouquetDrawer.tsx`.
+
+**Ek (2026-12-16):** `OrderSuccessPage` ve `OrdersPage` özel buket satırları da `BouquetThumb` kullanıyor; `images[0]`/boş görsel fallback’leri temizlendi. D3 PDF tarafı hâlâ açık.
+
 **Durum:** Demet simülasyonu teslim. D1 / D3 / D4 ve B5 açık.
+
+---
+
+## H7 — Multimodal AI buket görseli (Edge Function: Cloudflare → Gemini, yedek: Pollinations)
+
+**Sahip:** Main Agent. **Girdi:** önizlemedeki gerçek envanter (`picks`, ambalaj, vazo, düzen).
+
+- `supabase/functions/generate-bouquet-image`: `{ prompt }` → Cloudflare Workers AI (`CLOUDFLARE_ACCOUNT_ID`/`CLOUDFLARE_API_TOKEN`, model `CLOUDFLARE_IMAGE_MODEL` varsayılan `@cf/black-forest-labs/flux-1-schnell`), sonra Gemini (`GEMINI_API_KEY`). `{ image, mimeType }` → tarayıcının Pollinations'tan aldığı görseli imza (JPEG/PNG/WebP) + 4 MB kontrolüyle kaydeder. Görseller public `images` bucket'ına `bouquet-ai/<uuid>.<ext>` olarak yüklenir. Anahtarlar tarayıcıya çıkmaz.
+- `meaningfulBouquetService.ts`: `buildBouquetImagePrompt`, `generateAIWithPrompt` (fırlatmaz, `{ url, error }`), `bouquetVisualKey`; `buildCartProductFromPreview` 5. parametre `aiGeneratedImageUrl`.
+- Drawer: yalnızca butonla üretim, iskelet loading, “temsili görsel” etiketi, hata uyarısı (sepet engellenmez), buket değişince görsel bayat sayılır ve sepete yazılmaz.
+- Sepet/checkout: `BouquetThumb` → `aiGeneratedImageUrl` varsa fotoğraf, yoksa/yüklenemezse demet sahnesi.
+
+**Açık:** Cloudflare secret'ları tanımlanınca ana yol devreye girer (şu an Pollinations yedeği çalışıyor). Kayıt modu herkese açık; kötüye kullanım riski için ileride auth/rate limit düşünülebilir. `OrderSuccessPage`/PDF hâlâ D3.
 
 ---
 

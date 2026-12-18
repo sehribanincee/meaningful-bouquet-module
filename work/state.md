@@ -13,7 +13,9 @@ Son güncelleme: 2026-12-16 (demet sahnesi: gerçek sap görseli, yelpaze, sepet
 | Wiki okuma / şema migration (`B5`) | **Açık — bu turda açılmadı** |
 | QA checklist / checkout-PDF regresyon (`D1`, `D3`, `D4`) | **Sırada** |
 
-**Şu an:** Önizleme demet sahnesi her sapın gerçek `image_url` görselini adedine göre yelpaze olarak çizer (en fazla 9 sap; kalan `+N sap`). `Düzenli & klasik` dar, `Doğal & dağınık` geniş açılır. Ambalaj `color_hex` ve varsa vazo `image_url` sahneye bağlıdır. `isCustomBouquet` sepet ve checkout özeti aynı küçük sahneyi kullanır. Yedek görsel URL eklenmedi. Koku / yapay-abartılı / Wiki şema boşluğu notu duruyor. Supabase ref değişmedi.
+**Şu an:** Önizleme demet sahnesi her sapın gerçek `image_url` görselini adedine göre yelpaze olarak çizer (en fazla 9 sap; kalan `+N sap`). `Düzenli & klasik` dar, `Doğal & dağınık` geniş açılır. Ambalaj `color_hex` ve varsa vazo `image_url` sahneye bağlıdır. `isCustomBouquet` sepet ve checkout özeti aynı küçük sahneyi kullanır. Yedek görsel URL eklenmedi.
+
+**Tamamlama turu (2026-12-16):** Klasik düzen kubbe (orta saplar uzun, simetrik); dağınık düzen geniş açı + uzunluk/çiçek boyu farkı. Ambalaj artık saplar önünde opak koni (bağ şeridiyle). Görsel yüklenemezse (`onError`) kırık resim yerine kesikli boş daire; vazo görseli yüklenemezse gizlenir; hiç sap yoksa “Görsel yok”. `safeImageUrl` yalnızca http(s)/kök-göreli/data:image kabul eder; `safeColorHex` #rgb → #rrggbb normalize eder. Önizlemede isim/adet listesi sahnenin yanında (sm+), toplam sap, “Sahnede N sap çizildi, M sap daha var”, ambalaj/vazo adı. Koku / yapay-abartılı / Wiki şema boşluğu notu duruyor. Supabase ref değişmedi.
 
 ## Bu turda yapılanlar
 
@@ -49,6 +51,18 @@ Kırmızı ve koyu ton kaçınması çiçek adı/kategori metninden okunmaya dev
 - Sepet: `isCustomBouquet: true`, `customBouquetDetails` (runtime uyumlu + `meaningfulContext`).
 - Görsel yoksa boş dizi / `null`; Unsplash veya sahte URL yok.
 
+## Multimodal AI buket görseli (H7, 2026-12-16)
+
+- Kullanıcı “Buketi Yapay Zeka ile Görselleştir” butonuna basınca prompt yalnızca önizlemedeki gerçek kalemlerden kurulur. Sağlayıcı sırası (ücretsiz öncelikli): `generate-bouquet-image` Edge Function → Cloudflare Workers AI FLUX-1-schnell → Gemini; ikisi de olmazsa tarayıcıdan Pollinations (anahtarsız, 1 görsel/45 sn/IP, yoğunlukta 503 → 10 sn sonra 1 tekrar) ve görsel Edge Function ile bucket'a kaydedilir.
+- Başarılı URL `customBouquetDetails.aiGeneratedImageUrl` ve `images[0]` alanlarına yazılır; sepet/checkout bunu tercih eder, yoksa demet sahnesi.
+- `BouquetThumb` kapsamı genişletildi: sepet, checkout özeti, sipariş başarı (`OrderSuccessPage`) ve sipariş geçmişi (`OrdersPage`) özel buket satırlarında aynı küçük görseli kullanır; `images[0]`/boş görselde kırık resim yerine sahne veya “Görsel yok” fallback.
+- Görsel “temsili” olarak etiketlenir; envanter/fiyat kaynağı değildir.
+- Hata veya deploy/secret yoksa: “Aranjman listesi hazırlandı, görsel oluşturulamadı” uyarısı, sepet akışı devam eder.
+- Deploy edildi (`ftsmqcgzpzjcebrdhysw`). Pollinations → bucket kaydı uçtan uca doğrulandı. Gemini ücretsiz katmanda görsel kotası 0 (429); son testte anahtar 401 UNAUTHENTICATED döndü. Cloudflare için `CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN` secret'ları henüz tanımlı değil → prompt modu şu an her zaman 502 dönüp Pollinations yedeğine düşer (tasarım gereği).
+- **Pollinations sağlamlaştırma (2026-12-16):** fetch hata verse bile (ağ/CORS/timeout/429–503) doğrudan Pollinations URL'i döndürülür; `<img>` CORS istemediği için görsel yine denenir, yüklenemezse `onError` temiz hataya düşer. Bucket kaydı yalnızca fetch başarılıysa yapılır. `console.warn` ile gerçek neden loglanır.
+- **Prompt sadeleştirme (2026-12-16):** `buildBouquetImagePrompt` artık kısa ve abartısız — tür + adet + düzen + ambalaj + vazo + "clean plain studio background, no people, no text, no extra props". Boş/test/anonim sap adları (`test`, `deneme`, `yok`, `-` vb.) prompt'a girmez; hepsi elenirse `mixed fresh cut flowers` yazılır. AI görsel alt yazısı kısaltıldı.
+- **Prompt çeviri katmanı (2026-12-16):** Türkçe çiçek/renk/ambalaj/vazo adları prompt için İngilizceye çevrilir (`translateNameForImagePrompt`, `PROMPT_DICT`); `Beyaz Gül` → `white roses`. Ambalaj `color_hex` artık hex olarak değil `englishColorNameFromHex` ile yaklaşık renk adı olarak gider (`#f8c8dc` → `soft pink`); çeviride renk zaten varsa tekrar eklenmez. Ambalaj/vazo değişimi `bouquetVisualKey` üzerinden görseli bayat sayar → sahne + "Görseli güncelle" (otomatik yeniden üretim yok, kasıtlı). Sahne tarifi "product catalog still-life photo, bouquet only" olarak açılıyor; `no people/no hands/no human figure` negatifleri prompt'un başına ve sonuna iki kez yazılıyor (erken tokenlar daha etkili). "hand bouquet" ifadesi kaldırıldı. Prompt en sade haliyle: `A flower bouquet: <adet> <renk> <çiçek>…` (kategori parantezi yok) + düzen + tek taşıyıcı (vazo varsa `in a … vase`, ambalaj sadece `stems tied with a ribbon`; vazo yoksa `wrapped in … paper … strictly no vase, no glass, no ceramic pot`) + `plain white background, studio product photo, single bouquet centered, no people, no hands, no text`. Sözlüğe `cipso→baby's breath`, `mat→matte`, `lüks→luxury`, `saten→satin`, `hasır→wicker` eklendi; `baby's breath` gibi sayılamayan isimler çoğullanmaz. Adet doğruluğu için: prompt'ta filtrelenmiş sapların gerçek toplamı `${clusterTotal} stems total, no additional flowers` olarak yazılır; Pollinations URL'ine `enhance=false` eklendi (LLM'in prompt'u yeniden yazıp adet/renk tarifini bozması engellenir — doğrulandı); 402/429/503'te `Retry-After` header'ı okunur, yoksa 30 sn beklenir (ücretsiz katman ~1 görsel/45 sn/IP).
+
 ## Açık kalanlar
 
 - **B5** — opsiyonel şema migration ve Wiki anlamını sapla bağlama. Onay yok; bu turda yok.
@@ -58,7 +72,7 @@ Kırmızı ve koyu ton kaçınması çiçek adı/kategori metninden okunmaya dev
 
 ## Derleme (2026-12-16)
 
-`npm ci` sonrası `npm run build` geçti (Vite 5.4.8, ~2.5 sn). Üretim paketi oluştu. Ayrı `tsc --noEmit` bu turun dosyalarında hata göstermedi. İki eski hata duruyor: `AuthModal.tsx` (`courierId`) ve `AdminActivityLogsPage.tsx` (`campaign_toggled`). Bu tura ait değiller; Vite derlemesi onları kesmiyor.
+`npm ci` sonrası `npm run build` geçti (Vite 5.4.8, ~2.5 sn). Üretim paketi oluştu. `tsc --noEmit` temiz (önceki turdaki `AuthModal`/`AdminActivityLogsPage` hataları bu ağaçta görünmüyor).
 
 ## Sonraki tek adım
 

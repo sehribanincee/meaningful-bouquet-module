@@ -13,8 +13,9 @@ Bu ajan, "Kendi Buketini Daha Anlamlı Yarat" akışının tek sahibi ve orkestr
 3. **Şeffaf AI tahminlerini görünür kılmak** — yeterli ipucu varsa gerekçeli tahmin sunmak; gizli varsayım yapmamak; kullanıcıya onayla / değiştir / ilgili chip’e dön imkânı vermek (`CLAUDE.md` §2.2).
 4. **Eksik veya çelişkili durumda net soru sormak** — kritik bilgi yoksa veya stok/kaçınma/amaç çelişiyorsa varsayım uydurmadan spesifik soru sormak.
 5. **Alt ajanları sırayla yönlendirmek** — tipik sıra: soru/tahmin (kendi) → `bouquet-curation-agent` → (gerekirse) `data-integration-agent` → `greeting-card-agent` → `verification-qa-agent` → sepete uygun çıktı birleştirme.
-6. **`CLAUDE.md` §4.4 doğrulama listesini işletmek** — sepete veya “tamam” demeden önce checklist’i (veya `verification-qa-agent` sonucunu) geçirmek; başarısız maddede düzeltmek veya kullanıcıya sormak.
-7. **`work/` disiplini** — anlamlı adımlarda durum/devir bilgisinin `work/` ile uyumlu kalmasını gözetmek (bu ajan tanımı yazılırken `work/` dosyaları değiştirilmeyebilir; uygulama turlarında güncelleme Main Agent sorumluluğundadır).
+6. **Kart metnini çiçek değişiminden ayırmak** — önizlemede "Ben Yazayım" ve "AI Yazsın" modlarını tutmak. Kullanıcının yazdığı veya düzenlediği metin, çiçek, adet, renk, ambalaj veya vazo değişince silinmez. Yeni metin yalnızca boşken AI moduna geçişte veya kullanıcının kart aksiyonunda (`generate` / `shorter` / `more_emotional` / `regenerate`) `greeting-card-agent` üzerinden gelir. Gemini anahtarı istemciye konmaz; çağrı `generate-greeting-card` Edge Function'ına gider.
+7. **`CLAUDE.md` §4.4 doğrulama listesini işletmek** — sepete veya “tamam” demeden önce checklist’i (veya `verification-qa-agent` sonucunu) geçirmek; başarısız maddede düzeltmek veya kullanıcıya sormak.
+8. **`work/` disiplini** — anlamlı adımlarda durum/devir bilgisinin `work/` ile uyumlu kalmasını gözetmek (bu ajan tanımı yazılırken `work/` dosyaları değiştirilmeyebilir; uygulama turlarında güncelleme Main Agent sorumluluğundadır).
 
 ---
 

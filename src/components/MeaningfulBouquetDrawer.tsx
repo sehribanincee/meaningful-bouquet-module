@@ -48,9 +48,7 @@ import {
   curateBouquetFromInventory,
   withWrapperVaseSelection,
   intentCurationKey,
-  generateGreetingCardDraft,
-  transformGreetingCard,
-  requestAiGreetingCardText,
+  resolveGreetingCardText,
   buildCartProductFromPreview,
   canAddPreviewToCart,
   bouquetVisualKey,
@@ -59,6 +57,7 @@ import {
   type MeaningfulInventoryBundle,
   type CuratedBouquetPreview,
   type MeaningfulFlowStep,
+  type CardAiAction,
 } from '../services/meaningfulBouquetService';
 import {
   BouquetArrangementScene,
@@ -118,6 +117,9 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
   const [preview, setPreview] = useState<CuratedBouquetPreview | null>(null);
   const [cardText, setCardText] = useState('');
   const [cardHistory, setCardHistory] = useState<GreetingCardHistoryEntry[]>([]);
+  const [cardMode, setCardMode] = useState<'user' | 'ai'>('user');
+  const [cardNotice, setCardNotice] = useState<string | null>(null);
+  const [cardBusy, setCardBusy] = useState(false);
   const [clarification, setClarification] = useState<string | null>(null);
   const [prediction, setPrediction] = useState<TransparentPrediction | null>(null);
   const [addedFlash, setAddedFlash] = useState(false);
@@ -126,6 +128,10 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
   const previewKeyRef = useRef<string | null>(null);
   const [aiVisual, setAiVisual] = useState<AiVisualState>({ status: 'idle' });
   const aiRequestRef = useRef(0);
+  const cardRequestRef = useRef(0);
+  const cardRev = useRef(0);
+  const cardModeRef = useRef<'user' | 'ai'>('user');
+  cardModeRef.current = cardMode;
 
 
   useEffect(() => {
@@ -206,9 +212,6 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
     const result = curateBouquetFromInventory(intent, inventory);
     previewKeyRef.current = key;
     setPreview(result);
-    const draft = generateGreetingCardDraft(intent, result);
-    setCardText(draft);
-    setCardHistory([{ action: 'generate', text: draft, createdAt: new Date().toISOString() }]);
     setSelectedWrapperId(undefined);
     setSelectedVaseId(undefined);
   }, [open, step, intent, inventory, invError]);
@@ -284,30 +287,50 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
     setIntent((prev) => ({ ...prev, transparentPrediction: rejected }));
   };
 
-  const onCardAction = async (action: 'shorter' | 'more_emotional' | 'regenerate') => {
-    if (!preview) return;
-    const previousTexts = cardHistory.map((h) => h.text).concat(cardText);
-    const aiText = await requestAiGreetingCardText({
+  const rememberCardEdit = (text: string) => {
+    cardRev.current += 1;
+    setCardText(text);
+  };
+
+  const onCardAction = async (action: CardAiAction) => {
+    if (!preview || cardBusy) return;
+    if ((action === 'shorter' || action === 'more_emotional') && !cardText.trim()) {
+      setCardNotice('Önce bir kart metni olsun; sonra kısaltabilir veya duygusal hale getirebilirsin.');
+      return;
+    }
+    const requestId = ++cardRequestRef.current;
+    const revAtStart = cardRev.current;
+    setCardBusy(true);
+    setCardNotice(null);
+    const previousTexts = cardHistory.map((entry) => entry.text).concat(cardText).filter(Boolean);
+    const result = await resolveGreetingCardText({
       action,
       currentText: cardText,
       previousTexts,
       intent,
       preview,
-      apiKey: import.meta.env.VITE_GEMINI_API_KEY,
     });
-
-    if (aiText) {
-      setCardText(aiText);
-      setCardHistory((h) => [
-        ...h,
-        { action, text: aiText, createdAt: new Date().toISOString() },
-      ]);
+    if (requestId !== cardRequestRef.current) return;
+    setCardBusy(false);
+    if (cardRev.current !== revAtStart || cardModeRef.current !== 'ai') return;
+    if (!result.text.trim()) {
+      setCardNotice(result.notice || 'Kart metni üretilemedi.');
       return;
     }
+    setCardText(result.text);
+    setCardHistory((history) => [
+      ...history,
+      { action, text: result.text, createdAt: new Date().toISOString() },
+    ]);
+    setCardNotice(result.notice);
+  };
 
-    const { text, historyEntry } = transformGreetingCard(cardText, action, intent, preview);
-    setCardText(text);
-    setCardHistory((h) => [...h, historyEntry]);
+  const selectCardMode = (mode: 'user' | 'ai') => {
+    if (mode === cardMode) return;
+    cardModeRef.current = mode;
+    setCardMode(mode);
+    setCardNotice(null);
+    if (mode === 'ai' && !cardText.trim()) void onCardAction('generate');
   };
 
   const cartPreview = useMemo(
@@ -783,65 +806,107 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
   </div>
 </div>
 
-<div className="flex items-center justify-between gap-2 mb-1.5">
-  <label className="block text-sm font-semibold text-sand-800">Tebrik kartı</label>
-  {cardText.trim() && (
-    <button
-      type="button"
-      onClick={() => setCardText('')}
-      className="text-xs text-sand-500 hover:text-sand-800 underline"
-    >
-      Kartı temizle
-    </button>
-  )}
-</div>
-
-<div className="flex flex-wrap gap-1.5 mb-2">
-  {[
-    'İyi ki varsın, bugün seni düşünerek seçildi.',
-    'Tüm içten tebriklerimle; yeni adımların hep güzel olsun.',
-    'Kalbime dokunan varlığın için içten bir teşekkür ve sevgiyle.',
-  ].map((tpl) => (
-    <button
-      key={tpl}
-      type="button"
-      onClick={() => setCardText(tpl)}
-      className="text-xs px-2.5 py-1 rounded-xl bg-sand-100 hover:bg-sand-200 text-sand-700 text-left"
-    >
-      Şablon: {tpl.slice(0, 28)}…
-    </button>
-  ))}
-</div>
-
-<textarea
-  className="w-full rounded-2xl border border-sand-200 px-3 py-2 text-sm min-h-[110px]"
-  placeholder="Kart notu yazabilir, şablon seçebilir veya boş bırakabilirsin"
-  value={cardText}
-  onChange={(e) => setCardText(e.target.value)}
-/>
-              <div className="flex flex-wrap gap-2 mt-2">
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <label className="block text-sm font-semibold text-sand-800">Tebrik kartı</label>
+                {cardText.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => rememberCardEdit('')}
+                    className="text-xs text-sand-500 hover:text-sand-800 underline"
+                  >
+                    Kartı temizle
+                  </button>
+                )}
+              </div>
+              <p className="text-xs text-sand-500 mb-2">
+                Ton: {intent.cardTone || 'Samimi'} · İlişki: {intent.recipientCustom || intent.recipient || '—'}
+              </p>
+              <div className="flex gap-2 mb-2">
                 <button
                   type="button"
-                  onClick={() => onCardAction('shorter')}
-                  className="px-3 py-2 rounded-xl border border-sand-200 text-sm inline-flex items-center gap-1"
+                  onClick={() => selectCardMode('user')}
+                  className={`px-3 py-2 rounded-xl text-sm font-medium border ${
+                    cardMode === 'user'
+                      ? 'bg-brand-600 text-white border-brand-600'
+                      : 'bg-white text-sand-700 border-sand-200'
+                  }`}
                 >
-                  <Minimize2 className="w-3.5 h-3.5" /> Daha kısa yap
+                  Ben Yazayım
                 </button>
                 <button
                   type="button"
-                  onClick={() => onCardAction('more_emotional')}
-                  className="px-3 py-2 rounded-xl border border-sand-200 text-sm inline-flex items-center gap-1"
+                  onClick={() => selectCardMode('ai')}
+                  className={`px-3 py-2 rounded-xl text-sm font-medium border inline-flex items-center gap-1 ${
+                    cardMode === 'ai'
+                      ? 'bg-brand-600 text-white border-brand-600'
+                      : 'bg-white text-sand-700 border-sand-200'
+                  }`}
                 >
-                  <Heart className="w-3.5 h-3.5" /> Daha duygusal yap
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onCardAction('regenerate')}
-                  className="px-3 py-2 rounded-xl border border-sand-200 text-sm inline-flex items-center gap-1"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" /> Tekrar üret
+                  <Sparkles className="w-3.5 h-3.5" /> AI Yazsın
                 </button>
               </div>
+              <p className="text-xs text-sand-500 mb-2">Çiçek veya adet değişince bu metin durur.</p>
+              {cardMode === 'user' && (
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                  {[
+                    'İyi ki varsın, bugün seni düşünerek seçildi.',
+                    'Tüm içten tebriklerimle; yeni adımların hep güzel olsun.',
+                    'Kalbime dokunan varlığın için içten bir teşekkür ve sevgiyle.',
+                  ].map((tpl) => (
+                    <button
+                      key={tpl}
+                      type="button"
+                      onClick={() => rememberCardEdit(tpl)}
+                      className="text-xs px-2.5 py-1 rounded-xl bg-sand-100 hover:bg-sand-200 text-sand-700 text-left"
+                    >
+                      Şablon: {tpl.slice(0, 28)}…
+                    </button>
+                  ))}
+                </div>
+              )}
+              <textarea
+                className="w-full rounded-2xl border border-sand-200 px-3 py-2 text-sm min-h-[110px]"
+                placeholder={
+                  cardMode === 'user'
+                    ? 'Kartını buraya yaz'
+                    : 'AI taslağı burada görünür; istersen düzenleyebilirsin'
+                }
+                value={cardText}
+                onChange={(e) => rememberCardEdit(e.target.value)}
+              />
+              {cardNotice && (
+                <p className="mt-2 text-xs text-amber-900 bg-amber-50 border border-amber-100 rounded-xl px-3 py-2">
+                  {cardNotice}
+                </p>
+              )}
+              {cardMode === 'ai' && (
+                <div className="flex flex-wrap gap-2 mt-2">
+                  <button
+                    type="button"
+                    disabled={cardBusy}
+                    onClick={() => onCardAction('shorter')}
+                    className="px-3 py-2 rounded-xl border border-sand-200 text-sm inline-flex items-center gap-1 disabled:opacity-50"
+                  >
+                    <Minimize2 className="w-3.5 h-3.5" /> Daha kısa yap
+                  </button>
+                  <button
+                    type="button"
+                    disabled={cardBusy}
+                    onClick={() => onCardAction('more_emotional')}
+                    className="px-3 py-2 rounded-xl border border-sand-200 text-sm inline-flex items-center gap-1 disabled:opacity-50"
+                  >
+                    <Heart className="w-3.5 h-3.5" /> Daha duygusal yap
+                  </button>
+                  <button
+                    type="button"
+                    disabled={cardBusy}
+                    onClick={() => onCardAction('regenerate')}
+                    className="px-3 py-2 rounded-xl border border-sand-200 text-sm inline-flex items-center gap-1 disabled:opacity-50"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" /> {cardBusy ? 'Yazılıyor…' : 'Tekrar üret'}
+                  </button>
+                </div>
+              )}
 
               <button
                 type="button"

@@ -116,6 +116,23 @@ Her el değiştirmede: **Kimden → Kime**, **Ne teslim edildi**, **Kısıtlar**
 
 ---
 
+## H8 — Kart modları + Gemini metin Edge Function
+
+| Alan | İçerik |
+|------|--------|
+| **Kimden** | Main Agent (`orchestrator-agent`) |
+| **Kime** | `greeting-card-agent` (metin kuralları); sepet sözleşmesi `data-integration-agent` alanında aynı kaldı |
+| **Tarih** | 2026-12-19 |
+| **Teslim** | Önizlemede Ben Yazayım / AI Yazsın. Yazılan veya düzenlenen kart, çiçek, adet, renk, ambalaj ve vazo değişince durur. AI üretimi `generate-greeting-card` üzerinden; secret `GEMINI_API_KEY`, model `GEMINI_TEXT_MODEL` (varsayılan `gemini-2.5-flash`). Tarayıcı Gemini anahtarı kaldırıldı. Fonksiyon hata verirse yerel taslak + görünür not. |
+| **Dosyalar** | `MeaningfulBouquetDrawer.tsx`, `meaningfulBouquetService.ts`, `supabase/functions/generate-greeting-card/index.ts`, `supabase/config.toml`, `orchestrator-agent.md`, `greeting-card-agent.md` |
+| **Kısıt** | Deploy yapılmadı. `isCustomBouquet` / `customBouquetDetails.cardNote` aynı. Hayali çiçek yok. Supabase ref `ftsmqcgzpzjcebrdhysw`. |
+| **Açık** | B5, D1, D3, D4. Fonksiyon canlıda ancak ayrıca deploy edilirse çalışır. |
+| **Sahip** | Main Agent |
+
+**Durum:** Repoda teslim. Deploy yok.
+
+---
+
 ## Dikkat edilecek kısıtlar (tüm devirlerde)
 
 1. Supabase ref sabit: `ftsmqcgzpzjcebrdhysw`.
@@ -131,6 +148,7 @@ Her el değiştirmede: **Kimden → Kime**, **Ne teslim edildi**, **Kısıtlar**
 Analiz → CLAUDE.md → work/ → .claude/agents/ [H3 DONE]
   → H4: B1–B4 + C1–C6 + D2 [DONE]
   → H5: envanter/önizleme/sepet hizası + şema boşluğu notu [TESLİM]
+  → H8: kart modu + generate-greeting-card [TESLİM, deploy yok]
          açık: B5 (kapalı), D1, D3, D4
          ↑________________ orchestrator-agent ________________↑
 ```

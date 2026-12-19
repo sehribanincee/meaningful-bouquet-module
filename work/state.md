@@ -1,6 +1,6 @@
 # work/state.md — Proje Durumu
 
-Son güncelleme: 2026-12-16 (demet sahnesi: gerçek sap görseli, yelpaze, sepet/checkout)
+Son güncelleme: 2026-12-19 (H8: kart modları + Gemini kart Edge Function, deploy yok)
 
 ## Mevcut aşama
 
@@ -74,6 +74,13 @@ Kırmızı ve koyu ton kaçınması çiçek adı/kategori metninden okunmaya dev
 
 `npm ci` sonrası `npm run build` geçti (Vite 5.4.8, ~2.5 sn). Üretim paketi oluştu. `tsc --noEmit` temiz (önceki turdaki `AuthModal`/`AdminActivityLogsPage` hataları bu ağaçta görünmüyor).
 
+## Kart modu ve Gemini metin ucu (H8, 2026-12-19)
+
+- Önizlemede **Ben Yazayım** / **AI Yazsın**. Ton ve ilişki mevcut sihirbaz cevaplarından okunur.
+- Çiçek, adet, renk, ambalaj veya vazo değişince kart metni yeniden yazılmaz. AI metni yalnızca boş kartla AI moduna geçince veya Daha kısa / Daha duygusal / Tekrar üret ile gelir.
+- Gemini çağrısı `supabase/functions/generate-greeting-card`. Secret `GEMINI_API_KEY`, model `GEMINI_TEXT_MODEL` (varsayılan `gemini-2.5-flash`). İstemcide anahtar yok. Hata olursa yerel taslak ve görünür not.
+- Bu turda deploy yapılmadı. Sepet sözleşmesi aynı: `cardNote` / `customBouquetDetails`.
+
 ## Sonraki tek adım
 
-D1 checklist sertleştirme; ardından D3/D4 checkout–PDF ve mevcut özel buket regresyon kontrolü. B5 ancak ayrı onayla.
+D1 checklist sertleştirme; ardından D3/D4 checkout–PDF ve mevcut özel buket regresyon kontrolü. B5 ancak ayrı onayla. `generate-greeting-card` deploy’u ayrıca istenir.

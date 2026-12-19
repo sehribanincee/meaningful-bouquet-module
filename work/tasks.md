@@ -39,6 +39,7 @@ Bağımlılık notu: listelenen önkoşullar `[DONE]` olmadan görev başlatılm
 | C4 | Canlı buket önizleme / simülasyon | `[DONE]` | C3, B3 |
 | C5 | Tebrik kartı + Daha kısa / Daha duygusal / Tekrar üret | `[DONE]` | C2, B4 |
 | C6 | `HomePage` CTA + drawer yerleşimi | `[DONE]` | C1–C5 |
+| C7 | Kart modu (Ben Yazayım / AI Yazsın), metin kilidi, Gemini Edge Function | `[DONE]` | C5 |
 
 **Uygulama:** `src/services/meaningfulBouquetService.ts` + `src/components/MeaningfulBouquetDrawer.tsx` + `HomePage.tsx` CTA.
 
@@ -57,6 +58,6 @@ Bağımlılık notu: listelenen önkoşullar `[DONE]` olmadan görev başlatılm
 
 ## Özet ilerleme
 
-- **Done:** A1–A4, B1–B4, C1–C6, D2  
-- **Todo:** B5 (opsiyonel), D1, D3, D4  
+- **Done:** A1–A4, B1–B4, C1–C7, D2  
+- **Todo:** B5 (opsiyonel), D1, D3, D4; `generate-greeting-card` deploy edilmedi  
 - **Sıradaki kapı:** D1 / D3–D4 regresyon & checklist sertleştirme

@@ -1420,86 +1420,72 @@ export function canAddPreviewToCart(preview: CuratedBouquetPreview): boolean {
 
 export type CardAiAction = 'generate' | 'shorter' | 'more_emotional' | 'regenerate';
 
-export async function requestAiGreetingCardText(params: {
+export type GreetingCardResolution = {
+  text: string;
+  source: 'gemini' | 'local';
+  notice: string | null;
+};
+
+const CARD_AI_TIMEOUT_MS = 25_000;
+const LOCAL_CARD_NOTICE = 'Gemini yanıt vermedi, yerel taslak gösterildi.';
+
+function localGreetingFallback(params: {
+  action: CardAiAction;
+  currentText: string;
+  intent: MeaningfulBouquetIntent;
+  preview: CuratedBouquetPreview;
+}): string {
+  const { action, currentText, intent, preview } = params;
+  if (action === 'generate' || (action === 'regenerate' && !currentText.trim())) {
+    return generateGreetingCardDraft(intent, preview);
+  }
+  return transformGreetingCard(currentText, action, intent, preview).text;
+}
+
+function buildGreetingCardFunctionBody(params: {
   action: CardAiAction;
   currentText: string;
   previousTexts: string[];
   intent: MeaningfulBouquetIntent;
   preview: CuratedBouquetPreview;
-  apiKey?: string;
-}): Promise<string | null> {
-  const { action, currentText, previousTexts, intent, preview, apiKey } = params;
-  if (!apiKey) {
-    console.warn('[AI Card] VITE_GEMINI_API_KEY bulunamadı.');
-    return null;
-  }
+}) {
+  const { action, currentText, previousTexts, intent, preview } = params;
+  return {
+    action,
+    currentText: currentText.slice(0, 2000),
+    previousTexts: previousTexts.slice(-6).map((text) => text.slice(0, 1500)),
+    purpose: intent.purpose || '',
+    recipient: intent.recipient || '',
+    recipientName: getCardRecipientName(intent),
+    seasonalCharacter: intent.seasonalCharacter || '',
+    cardTone: intent.cardTone || '',
+    specialNote: (intent.cardSpecialNote || '').slice(0, 500),
+    flowers: preview.picks.map((pick) => `${pick.quantity} adet ${pick.flower.name}`).join(', ').slice(0, 800),
+    meanings: preview.meaningSummary.join(' | ').slice(0, 800),
+  };
+}
 
-  const recipientName = getCardRecipientName(intent);
-  const flowers = preview.picks.map((p) => `${p.quantity} adet ${p.flower.name}`).join(', ');
-  const meanings = preview.meaningSummary.join(' | ');
-
-  const systemPrompt = [
-    'Sen bir çiçekçi tebrik kartı yazarısın. Doğal ve akıcı Türkçe yaz.',
-    'Kurallar:',
-    '1. İlişki kategorisini ("akraba", "arkadaş", "sevgilisi", "iş arkadaşı" vb.) hitap veya isim gibi ASLA yazma.',
-    recipientName
-      ? `2. Gönderilecek kişinin adı "${recipientName}". Gerektiğinde doğal biçimde kullan; aynı cümlede iki kez tekrarlama.`
-      : '2. Kişi adı verilmemiş; doğrudan sıcak, doğal ve bağlama uygun bir mesaj yaz.',
-    '3. Kullanıcının özel notu varsa anlamını koruyarak metne yedir.',
-    '4. Sadece kart metnini döndür; açıklama veya tırnak işareti ekleme.',
-    previousTexts.length > 0
-      ? `5. Daha önce üretilmiş şu metinlerden FARKLI yeni bir ifade kur:\n${previousTexts
-          .slice(-6)
-          .map((t, i) => `   - ${i + 1}: ${t}`)
-          .join('\n')}`
-      : '',
-  ]
-    .filter(Boolean)
-    .join('\n');
-
-  const userPrompt = [
-    `Aksiyon: ${action}`,
-    `Amaç: ${intent.purpose || 'Belirtilmedi'}`,
-    `Alıcı yakınlığı (yalnızca ton için): ${intent.recipient || 'Belirtilmedi'}`,
-    `Mevsimsel karakter: ${intent.seasonalCharacter || 'Belirtilmedi'}`,
-    `Kart tonu: ${intent.cardTone || 'Samimi'}`,
-    `Buketteki çiçekler: ${flowers || 'Seçili çiçekler'}`,
-    meanings ? `Çiçek anlamları: ${meanings}` : '',
-    intent.cardSpecialNote?.trim() ? `Özel not: ${intent.cardSpecialNote.trim()}` : '',
-    currentText ? `Mevcut metin: ${currentText}` : '',
-    action === 'shorter'
-      ? 'İstek: Anlamı koruyarak çok daha kısa ve öz (1-2 kısa cümle) yaz.'
-      : action === 'more_emotional'
-        ? 'İstek: Duygusal derinliğini ve sıcaklığını artırarak yeniden yaz.'
-        : action === 'regenerate'
-          ? 'İstek: Tamamen farklı bir kurgu ve cümlelerle yeni bir kart metni yaz.'
-          : 'İstek: Bağlama uygun ilk kart taslağını yaz.',
-  ]
-    .filter(Boolean)
-    .join('\n');
-
+/** Gemini kart metni. Anahtar tarayıcıya çıkmaz; çağrı generate-greeting-card Edge Function üzerinden gider. */
+export async function resolveGreetingCardText(params: {
+  action: CardAiAction;
+  currentText: string;
+  previousTexts: string[];
+  intent: MeaningfulBouquetIntent;
+  preview: CuratedBouquetPreview;
+}): Promise<GreetingCardResolution> {
+  const local = localGreetingFallback(params);
   try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-        }),
-      },
+    const { data, error } = await withTimeout(
+      supabase.functions.invoke('generate-greeting-card', {
+        body: buildGreetingCardFunctionBody(params),
+      }),
+      CARD_AI_TIMEOUT_MS,
     );
-    if (!res.ok) {
-      const errBody = await res.text();
-      console.error('[AI Card] API yanıtı:', res.status, errBody);
-      return null;
-    }
-    const data = await res.json();
-    const candidateText = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-    return candidateText || null;
+    const text = typeof data?.text === 'string' ? data.text.trim() : '';
+    if (!error && text) return { text, source: 'gemini', notice: null };
+    console.warn('[AI Card] Edge function kart döndürmedi:', error?.message || data?.error || 'empty');
   } catch (err) {
-    console.error('[AI Card] API isteği hatası:', err);
-    return null;
+    console.warn('[AI Card] Edge function çağrısı başarısız:', err);
   }
-  }
+  return { text: local, source: 'local', notice: LOCAL_CARD_NOTICE };
+}

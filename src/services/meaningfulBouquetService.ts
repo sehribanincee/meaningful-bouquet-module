@@ -1428,6 +1428,19 @@ export type GreetingCardResolution = {
 
 const CARD_AI_TIMEOUT_MS = 25_000;
 
+function localGreetingFallback(params: {
+  action: CardAiAction;
+  currentText: string;
+  intent: MeaningfulBouquetIntent;
+  preview: CuratedBouquetPreview;
+}): string {
+  const { action, currentText, intent, preview } = params;
+  if (action === 'generate' || (action === 'regenerate' && !currentText.trim())) {
+    return generateGreetingCardDraft(intent, preview);
+  }
+  return transformGreetingCard(currentText, action, intent, preview).text;
+}
+
 function buildGreetingCardFunctionBody(params: {
   action: CardAiAction;
   currentText: string;
@@ -1451,7 +1464,7 @@ function buildGreetingCardFunctionBody(params: {
   };
 }
 
-/** Gemini kart metni. Anahtar tarayıcıya çıkmaz; çağrı generate-greeting-card Edge Function üzerinden gider. */
+/** Gemini kart metni; yanıt vermezse uyarı göstermeden yerel taslak döndürür. */
 export async function resolveGreetingCardText(params: {
   action: CardAiAction;
   currentText: string;
@@ -1459,6 +1472,7 @@ export async function resolveGreetingCardText(params: {
   intent: MeaningfulBouquetIntent;
   preview: CuratedBouquetPreview;
 }): Promise<GreetingCardResolution> {
+  const local = localGreetingFallback(params);
   try {
     const { data, error } = await withTimeout(
       supabase.functions.invoke('generate-greeting-card', {
@@ -1470,18 +1484,10 @@ export async function resolveGreetingCardText(params: {
     if (!error && text) {
       return { text, source: 'gemini', notice: null };
     }
-    const detail =
-      (typeof data?.error === 'string' && data.error.trim()) ||
-      error?.message ||
-      'Gemini kart metni üretemedi.';
-    console.warn('[AI Card] Edge function kart döndürmedi:', detail);
-    return { text: '', source: 'gemini', notice: detail };
+    console.warn('[AI Card] Edge function kart döndürmedi, yerel taslak kullanıldı:', error?.message || data?.error || 'empty');
   } catch (err) {
-    console.warn('[AI Card] Edge function çağrısı başarısız:', err);
-    const detail =
-      err instanceof Error && err.message
-        ? `Gemini isteği başarısız: ${err.message}`
-        : 'Gemini isteği başarısız oldu.';
-    return { text: '', source: 'gemini', notice: detail };
+    console.warn('[AI Card] Edge function çağrısı başarısız, yerel taslak kullanıldı:', err);
   }
+  return { text: local, source: 'local', notice: null };
+}
 }

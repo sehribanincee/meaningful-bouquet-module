@@ -1,7 +1,7 @@
 /**
- * "Kendi Buketini Daha Anlamlı Yarat" — akış mantığı
- * Gerçek envanter (ftsmqcgzpzjcebrdhysw): stem_flowers / wrappers / vases
- * Hayali SKU yok; min. 3 sap; şeffaf tahmin + kart aksiyonları
+- "Kendi Buketini Daha Anlamlı Yarat" — akış mantığı
+- Gerçek envanter (ftsmqcgzpzjcebrdhysw): stem_flowers / wrappers / vases
+- Hayali SKU yok; min. 3 sap; şeffaf tahmin + kart aksiyonları
  */
 import { supabase } from '../supabaseClient';
 import type {
@@ -431,9 +431,9 @@ function meaningForFlower(flower: StemFlowerDB, intent: MeaningfulBouquetIntent)
 const INVENTORY_LOAD_ERROR = 'Envanter yüklenemedi. Lütfen tekrar dene.';
 
 /**
- * customBouquetService.fetch* imzaları aynı kalır (hata olunca []).
- * Bu yükleyici hatayı boş stoktan ayırır; CustomBouquetPage yoluna dokunmaz.
- * Filtreler fetch* ile aynı: stem/wrapper/vase is_active, sapta ayrıca stock > 0.
+- customBouquetService.fetch* imzaları aynı kalır (hata olunca []).
+- Bu yükleyici hatayı boş stoktan ayırır; CustomBouquetPage yoluna dokunmaz.
+- Filtreler fetch* ile aynı: stem/wrapper/vase is_active, sapta ayrıca stock > 0.
  */
 export async function loadMeaningfulInventory(): Promise<MeaningfulInventoryLoadResult> {
   const [stemsRes, wrappersRes, vasesRes] = await Promise.all([
@@ -468,10 +468,10 @@ const WIKI_MEANING_GAP =
   'Wiki anlamı stem_flowers kaydında yok (wiki ürün kartına bağlı). B5 onayı olmadan okunmadı; anlam satırı şablon notudur.';
 
 /**
- * Net şema notu: koku, “Çok yapay/abartılı sevmez” ve Wiki anlamı
- * `stem_flowers` satırında ve mevcut akış şemasında yok.
- * Yalnızca “eşleştirilmedi” raporu üretir; SKU skoru veya uydurma etiket yok.
- * Wiki okuma (`supabaseData` / `wiki_entries`) ve B5 şema bağlantısı açılmaz.
+- Net şema notu: koku, “Çok yapay/abartılı sevmez” ve Wiki anlamı
+- `stem_flowers` satırında ve mevcut akış şemasında yok.
+- Yalnızca “eşleştirilmedi” raporu üretir; SKU skoru veya uydurma etiket yok.
+- Wiki okuma (`supabaseData` / `wiki_entries`) ve B5 şema bağlantısı açılmaz.
  */
 export function reportMissingStemMetadata(intent: MeaningfulBouquetIntent): {
   hints: StemFlowerMatchHints;
@@ -1052,8 +1052,8 @@ const ARRANGEMENT_PROMPT: Record<string, string> = {
 };
 
 /**
- * Görsel modelleri Türkçe çiçek/renk adlarını güvenilir tanımaz; prompt İngilizce kurulmalı.
- * Bilinen tokenlar çevrilir, bilinmeyenler olduğu gibi bırakılır (kategori ipucu korunur).
+- Görsel modelleri Türkçe çiçek/renk adlarını güvenilir tanımaz; prompt İngilizce kurulmalı.
+- Bilinen tokenlar çevrilir, bilinmeyenler olduğu gibi bırakılır (kategori ipucu korunur).
  */
 const PROMPT_DICT: Record<string, string> = {
   // çiçek türleri
@@ -1182,8 +1182,8 @@ function isPresentableStemName(name: string): boolean {
 }
 
 /**
- * Yalnızca önizlemedeki gerçek envanter kalemlerinden sade bir görsel promptu kurar.
- * Süs/kalabalık tarif yok: yalnızca tür, adet, düzen, ambalaj ve vazo.
+- Yalnızca önizlemedeki gerçek envanter kalemlerinden sade bir görsel promptu kurar.
+- Süs/kalabalık tarif yok: yalnızca tür, adet, düzen, ambalaj ve vazo.
  */
 export function buildBouquetImagePrompt(preview: CuratedBouquetPreview): string {
   const picks = preview.picks.filter(
@@ -1278,10 +1278,10 @@ function blobToBase64(blob: Blob): Promise<string> {
 }
 
 /**
- * Ücretsiz yedek: Pollinations kullanıcının tarayıcısından (kendi IP limitiyle) çağrılır.
- * fetch ile alınabilen görsel bucket'a kaydedilir; alınamazsa (ağ/CORS/timeout)
- * yine de doğrudan URL döner — <img> etiketi CORS gerektirmediği için
- * tarayıcı görseli yine de gösterebilir. URL hiç üretilemezse null döner.
+- Ücretsiz yedek: Pollinations kullanıcının tarayıcısından (kendi IP limitiyle) çağrılır.
+- fetch ile alınabilen görsel bucket'a kaydedilir; alınamazsa (ağ/CORS/timeout)
+- yine de doğrudan URL döner — <img> etiketi CORS gerektirmediği için
+- tarayıcı görseli yine de gösterebilir. URL hiç üretilemezse null döner.
  */
 async function generateWithPollinations(prompt: string, seedKey?: string): Promise<AiBouquetImageResult> {
   const pollinationsUrl =
@@ -1313,8 +1313,8 @@ async function generateWithPollinations(prompt: string, seedKey?: string): Promi
 }
 
 /**
- * Temsili buket fotoğrafı üretir. Asla fırlatmaz; hata durumunda url: null döner.
- * Sıra: Edge Function (Cloudflare FLUX → Gemini) → tarayıcıdan Pollinations yedeği.
+- Temsili buket fotoğrafı üretir. Asla fırlatmaz; hata durumunda url: null döner.
+- Sıra: Edge Function (Cloudflare FLUX → Gemini) → tarayıcıdan Pollinations yedeği.
  */
 export async function generateAIWithPrompt(prompt: string, seedKey?: string): Promise<AiBouquetImageResult> {
   const trimmed = prompt.trim();
@@ -1427,20 +1427,6 @@ export type GreetingCardResolution = {
 };
 
 const CARD_AI_TIMEOUT_MS = 25_000;
-const LOCAL_CARD_NOTICE = 'Gemini yanıt vermedi, yerel taslak gösterildi.';
-
-function localGreetingFallback(params: {
-  action: CardAiAction;
-  currentText: string;
-  intent: MeaningfulBouquetIntent;
-  preview: CuratedBouquetPreview;
-}): string {
-  const { action, currentText, intent, preview } = params;
-  if (action === 'generate' || (action === 'regenerate' && !currentText.trim())) {
-    return generateGreetingCardDraft(intent, preview);
-  }
-  return transformGreetingCard(currentText, action, intent, preview).text;
-}
 
 function buildGreetingCardFunctionBody(params: {
   action: CardAiAction;
@@ -1473,7 +1459,6 @@ export async function resolveGreetingCardText(params: {
   intent: MeaningfulBouquetIntent;
   preview: CuratedBouquetPreview;
 }): Promise<GreetingCardResolution> {
-  const local = localGreetingFallback(params);
   try {
     const { data, error } = await withTimeout(
       supabase.functions.invoke('generate-greeting-card', {
@@ -1482,10 +1467,21 @@ export async function resolveGreetingCardText(params: {
       CARD_AI_TIMEOUT_MS,
     );
     const text = typeof data?.text === 'string' ? data.text.trim() : '';
-    if (!error && text) return { text, source: 'gemini', notice: null };
-    console.warn('[AI Card] Edge function kart döndürmedi:', error?.message || data?.error || 'empty');
+    if (!error && text) {
+      return { text, source: 'gemini', notice: null };
+    }
+    const detail =
+      (typeof data?.error === 'string' && data.error.trim()) ||
+      error?.message ||
+      'Gemini kart metni üretemedi.';
+    console.warn('[AI Card] Edge function kart döndürmedi:', detail);
+    return { text: '', source: 'gemini', notice: detail };
   } catch (err) {
     console.warn('[AI Card] Edge function çağrısı başarısız:', err);
+    const detail =
+      err instanceof Error && err.message
+        ? `Gemini isteği başarısız: ${err.message}`
+        : 'Gemini isteği başarısız oldu.';
+    return { text: '', source: 'gemini', notice: detail };
   }
-  return { text: local, source: 'local', notice: LOCAL_CARD_NOTICE };
 }

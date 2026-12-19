@@ -1490,4 +1490,4 @@ export async function resolveGreetingCardText(params: {
   }
   return { text: local, source: 'local', notice: null };
 }
-}
+

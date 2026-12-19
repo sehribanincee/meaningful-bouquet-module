@@ -118,7 +118,6 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
   const [cardText, setCardText] = useState('');
   const [cardHistory, setCardHistory] = useState<GreetingCardHistoryEntry[]>([]);
   const [cardMode, setCardMode] = useState<'user' | 'ai'>('user');
-  const [cardNotice, setCardNotice] = useState<string | null>(null);
   const [cardBusy, setCardBusy] = useState(false);
   const [clarification, setClarification] = useState<string | null>(null);
   const [prediction, setPrediction] = useState<TransparentPrediction | null>(null);
@@ -132,7 +131,6 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
   const cardRev = useRef(0);
   const cardModeRef = useRef<'user' | 'ai'>('user');
   cardModeRef.current = cardMode;
-
 
   useEffect(() => {
     if (!open) return;
@@ -187,7 +185,7 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
     }
     return preview.wrapper;
   }, [preview, inventory, selectedWrapperId]);
-  
+
   const activeVase = useMemo(() => {
     if (!preview || !inventory) return null;
     if (selectedVaseId === null) return null;
@@ -196,7 +194,7 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
     }
     return preview.vase;
   }, [preview, inventory, selectedVaseId]);
-  
+
   const activeGrandTotal = useMemo(() => {
     if (!preview) return 0;
     const wrapperCost = activeWrapper ? Number(activeWrapper.price) || 0 : 0;
@@ -295,13 +293,11 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
   const onCardAction = async (action: CardAiAction) => {
     if (!preview || cardBusy) return;
     if ((action === 'shorter' || action === 'more_emotional') && !cardText.trim()) {
-      setCardNotice('Önce bir kart metni olsun; sonra kısaltabilir veya duygusal hale getirebilirsin.');
       return;
     }
     const requestId = ++cardRequestRef.current;
     const revAtStart = cardRev.current;
     setCardBusy(true);
-    setCardNotice(null);
     const previousTexts = cardHistory.map((entry) => entry.text).concat(cardText).filter(Boolean);
     const result = await resolveGreetingCardText({
       action,
@@ -314,7 +310,6 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
     setCardBusy(false);
     if (cardRev.current !== revAtStart || cardModeRef.current !== 'ai') return;
     if (!result.text.trim()) {
-      setCardNotice(result.notice || 'Kart metni üretilemedi.');
       return;
     }
     setCardText(result.text);
@@ -322,14 +317,12 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
       ...history,
       { action, text: result.text, createdAt: new Date().toISOString() },
     ]);
-    setCardNotice(result.notice);
   };
 
   const selectCardMode = (mode: 'user' | 'ai') => {
     if (mode === cardMode) return;
     cardModeRef.current = mode;
     setCardMode(mode);
-    setCardNotice(null);
     if (mode === 'ai' && !cardText.trim()) void onCardAction('generate');
   };
 
@@ -748,63 +741,63 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
               />
 
               <div className="space-y-3 mb-4 text-sm text-sand-700 bg-sand-50/80 border border-sand-200 rounded-2xl p-3">
-  <div>
-    <label className="block text-xs font-semibold text-sand-600 mb-1">
-      Ambalaj: {activeWrapper?.name || 'Yok'}
-    </label>
-    <select
-      className="w-full rounded-xl border border-sand-200 bg-white px-3 py-2 text-sm text-sand-800"
-      value={
-        selectedWrapperId === undefined
-          ? (preview.wrapper?.id ?? '__NONE__')
-          : (selectedWrapperId ?? '__NONE__')
-      }
-      onChange={(e) => {
-        const val = e.target.value;
-        setSelectedWrapperId(val === '__NONE__' ? null : val);
-      }}
-    >
-      <option value="__NONE__">Ambalaj istemiyorum (Çıkar)</option>
-      {(inventory?.wrappers || []).map((w) => (
-        <option key={w.id} value={w.id}>
-          {w.name} (+₺{Number(w.price || 0).toFixed(0)})
-        </option>
-      ))}
-    </select>
-  </div>
+                <div>
+                  <label className="block text-xs font-semibold text-sand-600 mb-1">
+                    Ambalaj: {activeWrapper?.name || 'Yok'}
+                  </label>
+                  <select
+                    className="w-full rounded-xl border border-sand-200 bg-white px-3 py-2 text-sm text-sand-800"
+                    value={
+                      selectedWrapperId === undefined
+                        ? (preview.wrapper?.id ?? '__NONE__')
+                        : (selectedWrapperId ?? '__NONE__')
+                    }
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setSelectedWrapperId(val === '__NONE__' ? null : val);
+                    }}
+                  >
+                    <option value="__NONE__">Ambalaj istemiyorum (Çıkar)</option>
+                    {(inventory?.wrappers || []).map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name} (+₺{Number(w.price || 0).toFixed(0)})
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-  <div>
-    <label className="block text-xs font-semibold text-sand-600 mb-1">
-      Vazo: {activeVase?.name || 'Yok'}
-    </label>
-    <select
-      className="w-full rounded-xl border border-sand-200 bg-white px-3 py-2 text-sm text-sand-800"
-      value={
-        selectedVaseId === undefined
-          ? (preview.vase?.id ?? '__NONE__')
-          : (selectedVaseId ?? '__NONE__')
-      }
-      onChange={(e) => {
-        const val = e.target.value;
-        setSelectedVaseId(val === '__NONE__' ? null : val);
-      }}
-    >
-      <option value="__NONE__">Vazo istemiyorum (Çıkar)</option>
-      {(inventory?.vases || []).map((v) => (
-        <option key={v.id} value={v.id}>
-          {v.name} (+₺{Number(v.price || 0).toFixed(0)})
-        </option>
-      ))}
-    </select>
-  </div>
+                <div>
+                  <label className="block text-xs font-semibold text-sand-600 mb-1">
+                    Vazo: {activeVase?.name || 'Yok'}
+                  </label>
+                  <select
+                    className="w-full rounded-xl border border-sand-200 bg-white px-3 py-2 text-sm text-sand-800"
+                    value={
+                      selectedVaseId === undefined
+                        ? (preview.vase?.id ?? '__NONE__')
+                        : (selectedVaseId ?? '__NONE__')
+                    }
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setSelectedVaseId(val === '__NONE__' ? null : val);
+                    }}
+                  >
+                    <option value="__NONE__">Vazo istemiyorum (Çıkar)</option>
+                    {(inventory?.vases || []).map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.name} (+₺{Number(v.price || 0).toFixed(0)})
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-  <div className="pt-1 border-t border-sand-200 flex items-center justify-between">
-    <span className="text-xs">Sap: {preview.totalStems} (min. 3)</span>
-    <span className="font-bold text-sand-900 text-base">
-      Toplam: ₺{activeGrandTotal.toFixed(0)}
-    </span>
-  </div>
-</div>
+                <div className="pt-1 border-t border-sand-200 flex items-center justify-between">
+                  <span className="text-xs">Sap: {preview.totalStems} (min. 3)</span>
+                  <span className="font-bold text-sand-900 text-base">
+                    Toplam: ₺{activeGrandTotal.toFixed(0)}
+                  </span>
+                </div>
+              </div>
 
               <div className="flex items-center justify-between gap-2 mb-1.5">
                 <label className="block text-sm font-semibold text-sand-800">Tebrik kartı</label>
@@ -874,11 +867,6 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
                 value={cardText}
                 onChange={(e) => rememberCardEdit(e.target.value)}
               />
-              {cardNotice && (
-                <p className="mt-2 text-xs text-amber-900 bg-amber-50 border border-amber-100 rounded-xl px-3 py-2">
-                  {cardNotice}
-                </p>
-              )}
               {cardMode === 'ai' && (
                 <div className="flex flex-wrap gap-2 mt-2">
                   <button

@@ -133,6 +133,22 @@ Her el değiştirmede: **Kimden → Kime**, **Ne teslim edildi**, **Kısıtlar**
 
 ---
 
+## H9 (Alp) — AI Halüsinasyon Engeli Ajanı & QA Denetim Raporu
+
+| Alan | İçerik |
+|------|--------|
+| **Kimden** | Alp (`verification-qa-agent` + `ai-audit-qa-agent`) |
+| **Kime** | Main Agent (`orchestrator-agent`) ve ilgili modül sahipleri (Şehriban, Hilal, Azra, Furkan) |
+| **Tarih** | 2026-12-20 |
+| **Teslim** | Yeni `.claude/agents/ai-audit-qa-agent.md` (AI hayal görme / halüsinasyon engeli, şeffaf tahmin, Gemini kart, AI görsel ve güvenlik kontrol kapısı) ve `work/qa-report.md` (QA-01..QA-12 edge-case, hesaplama ve senkron bulguları). |
+| **Dosyalar** | `.claude/agents/ai-audit-qa-agent.md`, `work/qa-report.md`, `work/handoffs.md`, `work/state.md`, `work/tasks.md` |
+| **Kısıt** | `main` üzerindeki mevcut çalışan uygulama kodlarına dokunulmadı (çakışma riski sıfır); yalnızca QA/denetim ajan tanımı ve bulgu raporu eklendi. Supabase ref `ftsmqcgzpzjcebrdhysw`. |
+| **Sahip** | Alp → Main Agent |
+
+**Durum:** Repoda teslim (GitHub PR / merge için hazır).
+
+---
+
 ## Dikkat edilecek kısıtlar (tüm devirlerde)
 
 1. Supabase ref sabit: `ftsmqcgzpzjcebrdhysw`.

@@ -84,3 +84,8 @@ Kırmızı ve koyu ton kaçınması çiçek adı/kategori metninden okunmaya dev
 ## Sonraki tek adım
 
 D1 checklist sertleştirme; ardından D3/D4 checkout–PDF ve mevcut özel buket regresyon kontrolü. B5 ancak ayrı onayla. `generate-greeting-card` deploy’u ayrıca istenir.
+
+## AI Halüsinasyon Denetimi & QA Raporu (Alp, 2026-12-20)
+
+- `.claude/agents/ai-audit-qa-agent.md` eklendi: AI halüsinasyon engeli (hayali envanter, hayali metadata, hayali kişisel detay ve gizli varsayım yasağı), Gemini kart fallback/ton/kilit denetimi, AI buket görseli bayatlık/prompt denetimi ve API anahtarı güvenlik kontrolleri.
+- `work/qa-report.md` eklendi: QA-01..QA-12 edge-case, bütçe/kaçınma/renk/kart tonu ve sepet/checkout/kupon/kampanya/kargo hesaplama bulguları belgelendi.

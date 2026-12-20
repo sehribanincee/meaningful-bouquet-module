@@ -448,10 +448,32 @@ export default function AdminOrdersPage() {
                         {order.order_items.map((item: any) => {
                           const rawPrice = Number(item.unit_price || 0);
                           const normalizedPrice = rawPrice > 10000 ? rawPrice / 100 : rawPrice;
+                          const cd = item.custom_bouquet_details;
                           return (
-                            <div key={item.id} className="text-xs text-sand-600 flex justify-between">
-                              <span>Ürün ID: {item.product_id} x {item.quantity}</span>
-                              <span>₺{Number(normalizedPrice * item.quantity).toLocaleString('tr-TR')}</span>
+                            <div key={item.id} className="text-xs text-sand-600">
+                              <div className="flex justify-between">
+                                <span>
+                                  {item.is_custom_bouquet
+                                    ? `🌸 ${item.product_name || 'Özel Buket'}`
+                                    : `Ürün ID: ${item.product_id}`}{' '}
+                                  x {item.quantity}
+                                </span>
+                                <span>₺{Number(normalizedPrice * item.quantity).toLocaleString('tr-TR')}</span>
+                              </div>
+                              {item.is_custom_bouquet && cd && (
+                                <div className="mt-1 mb-2 p-2 rounded-lg bg-pink-50 border border-pink-100 space-y-0.5">
+                                  {cd.items?.map((f: any, i: number) => (
+                                    <p key={i}>• {f.name} <strong>x{f.quantity}</strong></p>
+                                  ))}
+                                  {cd.wrapper && <p>🎁 Ambalaj: {cd.wrapper.name}</p>}
+                                  {cd.vase && <p>🏺 Vazo: {cd.vase.name}</p>}
+                                  {cd.cardNote && (
+                                    <p className="pt-1 font-semibold text-pink-700">
+                                      ✉️ Kart notu: <span className="italic font-normal whitespace-pre-line">"{cd.cardNote}"</span>
+                                    </p>
+                                  )}
+                                </div>
+                              )}
                             </div>
                           );
                         })}

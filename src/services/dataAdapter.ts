@@ -73,6 +73,9 @@ export function transformApiOrder(apiOrder: any): OrderInfo {
         images: item.image_url ? [item.image_url] : ['https://images.unsplash.com/photo-1563245372-f21724e3856d?w=600'],
       } as Product,
       quantity: item.quantity || 1,
+      ...(item.is_custom_bouquet
+        ? { isCustomBouquet: true, customBouquetDetails: item.custom_bouquet_details }
+        : {}),
     })),
   };
 }

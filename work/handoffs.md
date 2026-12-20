@@ -133,6 +133,20 @@ Her el değiştirmede: **Kimden → Kime**, **Ne teslim edildi**, **Kısıtlar**
 
 ---
 
+## H9 — Sepet/checkout → sipariş kaydı (D3 kısmi, Furkan) → QA (Alp)
+
+| Alan | İçerik |
+|------|--------|
+| **Kimden** | Furkan (sepet / checkout / durum tutarlılığı) |
+| **Kime** | `verification-qa-agent` / Alp (D1, D3 kalanı, D4) |
+| **Tarih** | 2026-12-20 |
+| **Teslim** | Özel buket detayı artık siparişte saklanıyor: yeni migration `20261220_add_custom_bouquet_details_to_order_items.sql` (`custom_bouquet_details jsonb`, `is_custom_bouquet boolean`). `App.tsx` insert'ü özel buket için `product_id = null` yazar (FK ihlali yok) ve detayı jsonb'ye koyar; sipariş geçmişi bunu geri okur. `dataAdapter.ts` aynı alanları taşır. Admin siparişlerde içerik/ambalaj/vazo/kart notu görünür. PDF'te kart notu var. `order_items` insert hatası artık kullanıcıya uyarı verir. |
+| **ÖNKOŞUL** | Migration canlı Supabase'e (`ftsmqcgzpzjcebrdhysw`) UYGULANMADAN yeni sürüm yayınlanmamalı; yoksa order_items insert'ü hata verir. |
+| **Dosyalar** | `App.tsx`, `dataAdapter.ts`, `pdfService.ts`, `AdminOrdersPage.tsx`, yeni migration |
+| **Alp için test** | (1) Kart notlu buketle sipariş ver; `order_items` satırında detay var mı. (2) Sipariş geçmişinde not/içerik görünüyor mu (sayfa yenileyince de). (3) Admin siparişlerde görünüyor mu. (4) PDF'te kart notu. (5) Normal ürün ve eski `CustomBouquetPage` buketi regresyonu. (6) Kupon/kampanya indirimi buket fiyatında. |
+| **Açık** | (a) Özel buket `stem_flowers` stoğu SİPARİŞTE DÜŞMÜYOR: `CheckoutPage.decreaseStockOnOrder` hiçbir yerden çağrılmıyor, H9 yalnızca `products` döngüsünü atlıyor. Alp "stok düşüyor" varsaymasın. (b) Fiyat birimi hack'i: `rawPrice > 10000 ? /100` (App, pdfService, AdminOrdersPage, OrdersPage) — kuruş cinsinden gelen 100 TL altı kalemler 100x görünebilir/kaydedilir; 3 sap + ambalajlı küçük buketle test et. (c) Kurye ekranı kart notunu görmüyor. (d) Ödeme öncesi stok yeniden kontrolü yok. (e) `create-checkout` fiyatı sunucuda doğrulamıyor. |
+| **Sahip** | Furkan → Alp |
+
 ## Dikkat edilecek kısıtlar (tüm devirlerde)
 
 1. Supabase ref sabit: `ftsmqcgzpzjcebrdhysw`.

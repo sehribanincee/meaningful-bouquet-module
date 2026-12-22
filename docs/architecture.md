@@ -23,30 +23,31 @@ Sistem, **Orchestrator-Workers** ve **Evaluator-Optimizer** desenlerinin hibrit 
 
 ```mermaid
 flowchart TD
-    U[Kullanıcı / MeaningfulBouquetDrawer.tsx] -->|1. Niyet & Tercihler| DEC[Decider: orchestrator-agent]
+    U["Kullanıcı / MeaningfulBouquetDrawer.tsx"] -->|1. Niyet & Tercihler| DEC["Decider: orchestrator-agent"]
 
-    subgraph ExternalState [Harici Kalıcı Durum & Kontratlar]
-        ST[(work/state.md)]
-        TK[(work/tasks.md)]
-        HO[(work/handoffs.md)]
+    subgraph ExternalState["Harici Kalıcı Durum & Kontratlar"]
+        ST[("work/state.md")]
+        TK[("work/tasks.md")]
+        HO[("work/handoffs.md")]
     end
 
-    DEC <-->|Durum & Checkpoint Okuma/Yazma| ExternalState
+    DEC <-->|Durum & Checkpoint| ExternalState
 
-    DEC -->|2a. Envanter & Kombinasyon Kontratı| DO1[Doer: bouquet-curation-agent]
-    DEC -->|2b. Kart Metni & Ton Kontratı| DO2[Doer: greeting-card-agent]
-    DEC -->|2c. Supabase & Edge Görsel Kontratı| DO3[Doer: data-integration-agent]
+    DEC -->|2a. Envanter & Kombinasyon| DO1["Doer: bouquet-curation-agent"]
+    DEC -->|2b. Kart Metni & Ton| DO2["Doer: greeting-card-agent"]
+    DEC -->|2c. Supabase & Edge Görsel| DO3["Doer: data-integration-agent"]
 
-    DO1 -->|Damıtılmış Özet + Buket JSON| CHK[Checker: verification-qa-agent]
-    DO2 -->|Kart Varyasyonları / Fallback Çıktısı| CHK
-    DO3 -->|Stok & Sepet Şema Doğrulaması| CHK
+    DO1 -->|Buket JSON + Özet| CHK["Checker: verification-qa-agent"]
+    DO2 -->|Kart / Fallback Çıktısı| CHK
+    DO3 -->|Stok & Sepet Şeması| CHK
 
-    CHK -->|Hata / İhlal Varsa: Instructive Retry| DEC
-    CHK -->|3. Doğrulanmış Önizleme| HITL{HITL Onay Kapısı:<br/>Sepete Ekle?}
-    HITL -->|Kullanıcı Onayı| CART[Idempotent Sepet Yazımı<br/>buildCartProductFromPreview]
-    ```
+    CHK -->|İhlal Varsa: Instructive Retry| DEC
+    CHK -->|3. Doğrulanmış Önizleme| HITL{"HITL Onay Kapısı:<br/>Sepete Ekle?"}
+    HITL -->|Kullanıcı Onayı| CART["İdempotent Sepet Yazımı<br/>buildCartProductFromPreview"]
+```
 
 ---
+
 
 ## 3. Context Isolation & External State Persistence
 

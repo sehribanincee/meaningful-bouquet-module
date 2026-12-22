@@ -61,6 +61,12 @@ Ana koordinatör oturumunda *context rot* ve *lost-in-the-middle* bozulmaların�
 ## 4. Reliability, Schema Enforcement & Fault Tolerance
 
 * **Instructive Error Interfaces:** Araç ve servis hataları yalnızca genel hata kodu döndürmez; neyin başarısız olduğunu ve sıradaki fallback/düzeltme adımını açıkça belirtir (ör. `generate-greeting-card` hatasında `localGreetingFallback` devralır).
-* **Katı Şema & Kural Doğrulama:** Buket çıktıları en az 3 aktif/stoklu sap, geçerli ambalaj/vazo referansı ve boş olmayan kart mesajı zorunluluğuyla doğrulanır; stoksuz ürünlerde en yakın stoklu alternatif gerekçesiyle açıklanır.
-* **Idempotency & Safe Retries:** Tekrar denemeler yalnızca geçici ağ/API hatalarıyla sınırlandırılır; sepete aktarım (`buildCartProductFromPreview` / `onAddToCart`) tekil önizleme anahtarıyla korunarak mükerrer kayıt engellenir.
+- **Runtime Şema & Kural Doğrulama:** İstemci tarafında `MIN_STEMS = 3`, stok/aktif SKU ve şema boşlukları (`wikiMeaning`, `scent`, `artificialAvoidance`) kontrol edilir; Edge Function yanıtları (`generate-greeting-card`, `generate-bouquet-image`) runtime parser (`parseGreetingCardPayload`, `parseBouquetImagePayload`) ile doğrulanır.
+- **Idempotency Sınırı:** `buildCartIdempotencyKey` önizleme + kart + görsel parmak izinden deterministik anahtar üretir; mükerrer sepet kaydını engellemek için sepet/state katmanında bu anahtar kontrol edilir (tam sunucu/DB idempotency anahtarı backend sipariş aşamasındadır).
 * **Durable Checkpointing:** Her kilometre taşı adımından sonra `work/state.md` güncellenir; kesinti durumunda önceki adımlar baştan çalıştırılmadan son checkpoint üzerinden devam edilir.
+
+## 5. SPOF Mitigation & Delegation Evidence
+
+- **SPOF azaltımı:** Tek bir LLM çağrısı veya Edge Function çöktüğünde `localGreetingFallback` ve stoklu envanter filtresi devreye girer; `work/state.md` son checkpoint'i tutar.
+- **Delegasyon kanıtı (`work/handoffs.md`):** Her alt-ajan devri *Objective*, *Output Format*, *Tool Guidance/Sources* ve *Boundaries* alanlarıyla kayıt altına alınır (ör. `greeting-card-agent` devrinde kapsam `src/services/meaningfulBouquetService.ts` ile sınırlıdır; `courier_mobile_app` ve ödeme akışına dokunulmaz).
+- **HITL Onay Sınırı:** AI görsel/kart üretimi (`generate-bouquet-image`, `generate-greeting-card`) yalnızca kullanıcının açık buton tetiklemesiyle çalışır; sepete ekleme (`onAddToCart`) ve geri döndürülemez ödeme/sipariş adımları ise kullanıcının önizleme onayı olmadan otomatik yürütülmez.

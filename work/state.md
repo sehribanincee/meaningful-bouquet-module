@@ -84,3 +84,8 @@ Kırmızı ve koyu ton kaçınması çiçek adı/kategori metninden okunmaya dev
 ## Sonraki tek adım
 
 D1 checklist sertleştirme; ardından D3/D4 checkout–PDF ve mevcut özel buket regresyon kontrolü. B5 ancak ayrı onayla. `generate-greeting-card` deploy’u ayrıca istenir.
+## Son Checkpoint (2026-12-23)
+
+- **Commit / Branch:** `af78771` (`meaningful/main`)
+- **Durum:** Duygusal kart havuzu, moddan bağımsız kart aksiyon butonları, runtime payload doğrulayıcıları (`parseGreetingCardPayload`, `parseBouquetImagePayload`), deterministik sepet anahtarı (`buildCartIdempotencyKey`) ve `npm run build` doğrulaması tamamlandı.
+- **Kurtarma adımı:** Kesinti sonrası `work/state.md` ve `work/handoffs.md` okunarak `preview` adımından devam edilir; yalnızca envanter veya niyet değişirse kürasyon yeniden çalıştırılır.

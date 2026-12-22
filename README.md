@@ -14,7 +14,7 @@ Bu modül, mevcut **Flower-Shop** mağaza akışını, sepet/sipariş sayfaları
 | 4 | HITL onay kapısı ve gizli veri koruması | `.claude/hooks/pre_tool_use.ps1` (`exit 2`) | Tamam |
 | 5 | DAG kritik yol, slack ve fallback politikası | `work/runbook.md` (`localGreetingFallback` dahil) | Tamam |
 | 6 | Otomatik tip ve build kalite kapısı | `.claude/hooks/stop_gate.ps1` (`exit 0`) | Tamam |
-| 7 | Temiz depo senkronizasyonu ve teslim özeti | `README.md` (`meaningful/main` @ `2c01318` tabanlı) | Tamam |
+| 7 | Temiz depo senkronizasyonu ve teslim özeti | `README.md` (`meaningful/main` @ `af78771` tabanlı) | Tamam |
 
 ### Hook Doğrulama Komutları
 

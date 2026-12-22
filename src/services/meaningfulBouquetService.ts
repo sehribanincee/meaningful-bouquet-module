@@ -1439,6 +1439,38 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
     new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), ms)),
   ]);
 }
+type EdgeGreetingCardPayload = { text: string };
+type EdgeBouquetImagePayload = { url: string };
+
+function parseGreetingCardPayload(data: unknown): EdgeGreetingCardPayload | null {
+  if (!data || typeof data !== 'object') return null;
+  const raw = (data as Record<string, unknown>).text;
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.replace(/(\b[^.!?]+[.!?])\s*\1+/gi, '$1').trim();
+  return cleaned ? { text: cleaned } : null;
+}
+
+function parseBouquetImagePayload(data: unknown): EdgeBouquetImagePayload | null {
+  if (!data || typeof data !== 'object') return null;
+  const raw = (data as Record<string, unknown>).url;
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return /^https:\/\//i.test(trimmed) ? { url: trimmed } : null;
+}
+
+export function buildCartIdempotencyKey(
+  intent: MeaningfulBouquetIntent,
+  preview: CuratedBouquetPreview,
+  cardNote: string,
+  aiGeneratedImageUrl: string | null,
+): string {
+  return JSON.stringify({
+    curation: intentCurationKey(intent),
+    visual: bouquetVisualKey(preview),
+    cardNote: cardNote.trim(),
+    aiImage: (aiGeneratedImageUrl || '').trim() || null,
+  });
+}
 
 async function invokeBouquetImageFunction(body: Record<string, string>): Promise<AiBouquetImageResult> {
   try {
@@ -1447,11 +1479,11 @@ async function invokeBouquetImageFunction(body: Record<string, string>): Promise
       AI_IMAGE_TIMEOUT_MS,
     );
     if (error) return { url: null, error: error.message || 'invoke_failed' };
-    const url = typeof data?.url === 'string' ? data.url.trim() : '';
-    if (!/^https:\/\//i.test(url)) {
-      return { url: null, error: typeof data?.error === 'string' ? data.error : 'no_url' };
-    }
-    return { url, error: null };
+  const parsed = parseBouquetImagePayload(data);
+  if (!parsed) {
+    return { url: null, error: typeof data?.error === 'string' ? data.error : 'no_url' };
+  }
+  return { url: parsed.url, error: null };
   } catch (err) {
     return { url: null, error: err instanceof Error ? err.message : 'unexpected_error' };
   }
@@ -1537,6 +1569,7 @@ export function buildCartProductFromPreview(
   }));
 
   const aiImage = (aiGeneratedImageUrl || '').trim() || null;
+  const idempotencyKey = buildCartIdempotencyKey(intent, preview, cardNote, aiImage);
   const firstImage = aiImage ?? items.find((item) => item.imageUrl)?.imageUrl ?? '';
 
   const bouquetName =
@@ -1571,7 +1604,7 @@ export function buildCartProductFromPreview(
   };
 
   return {
-    id: `meaningful-${Date.now()}`,
+    id: `meaningful-${promptSeed(idempotencyKey)}`,
     name: bouquetName,
     slug: `meaningful-bouquet-${Date.now()}`,
     categoryId: 'custom',
@@ -1675,12 +1708,15 @@ export async function resolveGreetingCardText(params: {
       }),
       CARD_AI_TIMEOUT_MS,
     );
-    const rawText = typeof data?.text === 'string' ? data.text.trim() : '';
-    const cleanedText = rawText.replace(/(\b[^.!?]+[.!?])\s*\1+/gi, '$1').trim();
-    if (!error && cleanedText) {
-      return { text: cleanedText, source: 'gemini', notice: null };
+    const parsed = parseGreetingCardPayload(data);
+    if (!error && parsed) {
+      return { text: parsed.text, source: 'gemini', notice: null };
     }
-    console.warn('[AI Card] Edge function kart döndürmedi, yerel taslak kullanıldı:', error?.message || data?.error || 'empty');
+    const errDetail =
+      data && typeof data === 'object' && typeof (data as Record<string, unknown>).error === 'string'
+        ? (data as Record<string, unknown>).error
+        : 'empty_or_invalid_payload';
+    console.warn('[AI Card] Edge function kart döndürmedi, yerel taslak kullanıldı:', error?.message || errDetail);
   } catch (err) {
     console.warn('[AI Card] Edge function çağrısı başarısız, yerel taslak kullanıldı:', err);
   }

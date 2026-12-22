@@ -11,7 +11,9 @@ Bu runbook, **Meaningful Bouquet Module** orkestrasyon hattının otonom (headle
 | **Maksimum Koordinatör Turu (`max_turns`)** | `8` | Sonsuz döngü ve maliyet taşmasını önlemek için tek kullanıcı isteğinde üst sınır. |
 | **Alt-Ajan Özyineleme Tavanı (`max_recursion_depth`)** | `2` | `orchestrator -> worker -> verifier` derinliğinin ötesine geçilmez; alt-ajanlar yeni alt-ajan doğuramaz. |
 | **Checker Retry Bütçesi** | `2` | Doğrulama (stok / min. 3 sap / şema) en fazla 2 kez düzeltici geri bildirimle yenilenir; sonrasında güvenli fallback'e düşülür. |
-| **API İstek Zaman Aşımı (`timeout_ms`)** | `8000 ms` | Edge Function veya dış model yanıt vermezse kullanıcı arayüzü kilitlenmeden yerel havuza geçilir. |
+| **Kart Edge Function Zaman Aşımı (`CARD_AI_TIMEOUT_MS`)** | `25000 ms` | `generate-greeting-card` yanıt vermezse yerel taslağa (`localGreetingFallback`) düşülür. |
+| **Görsel Edge Function Zaman Aşımı (`AI_IMAGE_TIMEOUT_MS`)** | `90000 ms` | `generate-bouquet-image` yanıt vermezse tarayıcıdaki Pollinations yedeğine geçilir. |
+| **Pollinations Yedek Zaman Aşımı (`POLLINATIONS_TIMEOUT_MS`)** | `60000 ms` | Ağ/timeout durumunda dahi `<img>` fallback URL'i korunur; yüklenemezse sahne/boş duruma düşer. |
 
 ---
 
@@ -19,8 +21,8 @@ Bu runbook, **Meaningful Bouquet Module** orkestrasyon hattının otonom (headle
 
 1. **Tebrik Kartı Üretimi (`generate-greeting-card`):**
    * Birincil yol: Supabase Edge Function (`generate-greeting-card`).
-   * Geçici hata (`429`, `500`, `503`, timeout veya eksik API anahtarı) durumunda en fazla `1` kısa retry (`500 ms` backoff) uygulanır.
-   * İkinci başarısızlıkta deterministik olarak `localGreetingFallback` (`src/services/meaningfulBouquetService.ts`) devreye girer; kullanıcıya boş kart döndürülmez.
+   - `generate-greeting-card` çağrısında ek uygulama-içi retry yapılmaz; hata, geçersiz payload veya `25000 ms` timeout durumunda doğrudan `localGreetingFallback` (`src/services/meaningfulBouquetService.ts`) devreye girer.
+  - Görsel tarafında (`generateAIWithPrompt`) Edge Function başarısız olursa `generateWithPollinations` devreye girer; `402`/`429`/`503` yanıtında `Retry-After` (en fazla `50000 ms`, yoksa `30000 ms`) beklenip en fazla `1` ek fetch denenir.
 2. **Buket Görseli Üretimi (`generate-bouquet-image`):**
    * Edge Function yanıt vermezse veya görsel yüklenemezse (`onError`), arayüz (`MeaningfulBouquetDrawer.tsx`) `BouquetArrangementScene` / yerel önizleme katmanına düşerek akışı kesintisiz sürdürür.
 3. **Envanter & Sepet Yazımı (`HITL` Sınırı):**

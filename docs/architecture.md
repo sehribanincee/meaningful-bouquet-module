@@ -23,27 +23,27 @@ Sistem, **Orchestrator-Workers** ve **Evaluator-Optimizer** desenlerinin hibrit 
 
 ```mermaid
 flowchart TD
-    U["Kullanıcı / MeaningfulBouquetDrawer.tsx"] -->|1. Niyet & Tercihler| DEC["Decider: orchestrator-agent"]
+    U["User / MeaningfulBouquetDrawer.tsx"] -->|1. Intent & Preferences| DEC["Decider: orchestrator-agent"]
 
-    subgraph ExternalState["Harici Kalıcı Durum & Kontratlar"]
+    subgraph ExternalState["Durable External State & Contracts"]
         ST[("work/state.md")]
         TK[("work/tasks.md")]
         HO[("work/handoffs.md")]
     end
 
-    DEC <-->|Durum & Checkpoint| ExternalState
+    DEC <-->|State & Checkpoint| ExternalState
 
-    DEC -->|2a. Envanter & Kombinasyon| DO1["Doer: bouquet-curation-agent"]
-    DEC -->|2b. Kart Metni & Ton| DO2["Doer: greeting-card-agent"]
-    DEC -->|2c. Supabase & Edge Görsel| DO3["Doer: data-integration-agent"]
+    DEC -->|2a. Inventory & Combination| DO1["Doer: bouquet-curation-agent"]
+    DEC -->|2b. Card Copy & Tone| DO2["Doer: greeting-card-agent"]
+    DEC -->|2c. Supabase & Edge Image| DO3["Doer: data-integration-agent"]
 
-    DO1 -->|Buket JSON + Özet| CHK["Checker: verification-qa-agent"]
-    DO2 -->|Kart / Fallback Çıktısı| CHK
-    DO3 -->|Stok & Sepet Şeması| CHK
+    DO1 -->|Bouquet JSON + Summary| CHK["Checker: verification-qa-agent"]
+    DO2 -->|Card / Fallback Output| CHK
+    DO3 -->|Stock & Cart Schema| CHK
 
-    CHK -->|İhlal Varsa: Instructive Retry| DEC
-    CHK -->|3. Doğrulanmış Önizleme| HITL{"HITL Onay Kapısı:<br/>Sepete Ekle?"}
-    HITL -->|Kullanıcı Onayı| CART["İdempotent Sepet Yazımı<br/>buildCartProductFromPreview"]
+    CHK -->|On Violation: Instructive Retry| DEC
+    CHK -->|3. Verified Preview| HITL{"HITL Approval Gate:<br/>Add to Cart?"}
+    HITL -->|User Approval| CART["Idempotent Cart Write<br/>buildCartProductFromPreview"]
 ```
 
 ---

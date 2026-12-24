@@ -89,3 +89,8 @@ D1 checklist sertleştirme; ardından D3/D4 checkout–PDF ve mevcut özel buket
 
 - `.claude/agents/ai-audit-qa-agent.md` eklendi: AI halüsinasyon engeli (hayali envanter, hayali metadata, hayali kişisel detay ve gizli varsayım yasağı), Gemini kart fallback/ton/kilit denetimi, AI buket görseli bayatlık/prompt denetimi ve API anahtarı güvenlik kontrolleri.
 - `work/qa-report.md` eklendi: QA-01..QA-12 edge-case, bütçe/kaçınma/renk/kart tonu ve sepet/checkout/kupon/kampanya/kargo hesaplama bulguları belgelendi.
+## Son Checkpoint (2026-12-23)
+
+- **Commit / Branch:** `af78771` (`meaningful/main`)
+- **Durum:** Duygusal kart havuzu, moddan bağımsız kart aksiyon butonları, runtime payload doğrulayıcıları (`parseGreetingCardPayload`, `parseBouquetImagePayload`), deterministik sepet anahtarı (`buildCartIdempotencyKey`) ve `npm run build` doğrulaması tamamlandı.
+- **Kurtarma adımı:** Kesinti sonrası `work/state.md` ve `work/handoffs.md` okunarak `preview` adımından devam edilir; yalnızca envanter veya niyet değişirse kürasyon yeniden çalıştırılır.

@@ -51,7 +51,7 @@ Bağımlılık notu: listelenen önkoşullar `[DONE]` olmadan görev başlatılm
 |----|--------|--------|----------------|
 | D1 | §4.4 checklist’in kodda ayrı QA katmanı + AI halüsinasyon denetim ajanı (`ai-audit-qa-agent.md` & `work/qa-report.md`) | `[IN_PROGRESS]` — ajan & QA raporu tamam (Alp) | C3, C4, C5 |
 | D2 | Buket + kart sepete (`useCart` / `isCustomBouquet` / `customBouquetDetails`) | `[DONE]` | B4, C5 |
-| D3 | Checkout / sipariş / PDF doğrulama (manuel/regresyon) | `[TODO]` | D2 |
+| D3 | Checkout / sipariş / PDF doğrulama (manuel/regresyon) | `[IN_PROGRESS]` — kod tamam (H9), canlı test + migration bekliyor | D2 |
 | D4 | Regresyon: mevcut özel buket, Wiki/ürün, sepet | `[TODO]` | C6, D2 |
 
 ---

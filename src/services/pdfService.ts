@@ -124,6 +124,15 @@ export const generateInvoicePDF = (order: OrderInfo) => {
             if (details.vase) {
               parts.push(`<div>🏺 <strong>Vazo:</strong> ${details.vase.name}</div>`);
             }
+
+            if (details.cardNote) {
+              const safeNote = String(details.cardNote)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/\n/g, '<br/>');
+              parts.push(`<div style="margin-top: 4px;">✉️ <strong>Kart Notu:</strong> <em>"${safeNote}"</em></div>`);
+            }
   
             
   

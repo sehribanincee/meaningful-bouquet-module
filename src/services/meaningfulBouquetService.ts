@@ -659,13 +659,11 @@ export function curateBouquetFromInventory(
       unavailableRequests,
       nearestAlternatives,
       schemaGaps,
-      notes: `${
-        !meetsMin
-          ? 'Stok, minimum 3 sap kuralını karşılamaya yetmedi; hayali çiçek eklenmedi.'
-          : unavailableRequests.length
-            ? 'Bazı renk/istekler stokta yoktu; gerçek alternatifler kullanıldı.'
-            : 'Öneri yalnızca aktif ve stoklu envanter kalemlerinden üretildi.'
-      } ${gapNote}`,
+      notes: !meetsMin
+        ? 'Stok, minimum 3 sap kuralını karşılamaya yetmedi; hayali çiçek eklenmedi.'
+        : unavailableRequests.length
+          ? 'Bazı renk/istekler stokta yoktu; gerçek alternatifler kullanıldı.'
+          : 'Öneri yalnızca aktif ve stoklu envanter kalemlerinden üretildi.',
     },
     meaningSummary: picks.map((p) => p.meaningHint),
   };
@@ -691,6 +689,46 @@ export function withWrapperVaseSelection(
       selectedWrapperId: wrapper?.id ?? null,
       selectedVaseId: vase?.id ?? null,
     },
+  };
+}
+
+export function withManualStemPicks(
+  preview: CuratedBouquetPreview,
+  picks: CuratedStemPick[],
+): CuratedBouquetPreview {
+  const normalizedPicks = picks
+    .filter((p) => p.quantity > 0)
+    .map((p) => ({
+      ...p,
+      imageUrl: stemImageUrl(p.flower),
+      unitPrice: Number(p.flower.price) || 0,
+    }));
+
+  const totalStems = normalizedPicks.reduce((sum, p) => sum + p.quantity, 0);
+  const flowersTotal = normalizedPicks.reduce((sum, p) => sum + p.quantity * p.unitPrice, 0);
+  const grandTotal = flowersTotal + preview.wrapperPrice + preview.vasePrice;
+  const meetsMin = totalStems >= MIN_STEMS;
+
+  return {
+    ...preview,
+    picks: normalizedPicks,
+    totalStems,
+    flowersTotal,
+    grandTotal,
+    match: {
+      ...preview.match,
+      ok: meetsMin && normalizedPicks.length > 0,
+      selectedStemFlowerIds: normalizedPicks.map((p) => p.flower.id),
+      totalStems,
+      meetsMinStemRule: meetsMin,
+      notes:
+        normalizedPicks.length === 0
+          ? 'Bukette seçili çiçek kalmadı; en az 3 sap seçmelisin.'
+          : !meetsMin
+            ? 'Minimum 3 sap kuralı için çiçek ekle.'
+            : preview.match.notes,
+    },
+    meaningSummary: normalizedPicks.map((p) => p.meaningHint),
   };
 }
 
@@ -1013,28 +1051,185 @@ export function transformGreetingCard(
   }
 
   if (action === 'shorter') {
-    const sentences = text
+    const withoutNote = text.replace(/\n\n[\s\S]*$/, '').trim();
+    const sentences = withoutNote
       .split(/(?<=[.!?…])\s+/)
       .map((s) => s.trim())
       .filter(Boolean);
-    const short = capitalizeFirstTr((sentences[0] || text).slice(0, 120));
+
+    let short = sentences[0] || withoutNote;
+    if (short.length > 95) {
+      const cut = short.slice(0, 95);
+      const lastSpace = cut.lastIndexOf(' ');
+      short = `${(lastSpace > 35 ? cut.slice(0, lastSpace) : cut).trim()}…`;
+    }
+
+    if (short.localeCompare(withoutNote, 'tr', { sensitivity: 'base' }) === 0) {
+      short =
+        purpose === 'Cenaze'
+          ? `${nameLead}başın sağ olsun.`
+          : purpose === 'Özür'
+            ? `${nameLead}içtenlikle özür dilerim.`
+            : `${nameLead}iyi ki varsın.`;
+    }
+
+    const finalShort = capitalizeFirstTr(short);
     return {
-      text: short,
-      historyEntry: { action: 'shorter', text: short, createdAt: now },
+      text: finalShort,
+      historyEntry: { action: 'shorter', text: finalShort, createdAt: now },
     };
   }
 
-  // more_emotional
-  const base = capitalizeFirstTr(text);
-  const emotional = /kalbim|içten|yanında|mutluluk|sevg/i.test(base)
-    ? `${base} Tüm içtenliğimle yanındayım.`
-    : `${base} Kalbimden gelen en sıcak dileklerle yanındayım.`;
+  const emotionalPoolsByPurpose: Record<string, string[]> = {
+    Cenaze: [
+      `${nameLead}bu tarifsiz acıda kalbim ve dualarım seninle; ${flowerBit} ile derin saygımı bırakıyorum.`,
+      `${nameLead}kelimelerin yetmediği bu anda ${flowerBit} ile sessizce yanında duruyorum.`,
+      `${nameLead}yaşadığın kaybın ağırlığını yüreğimde hissediyor, sabır diliyorum.`,
+      `${nameLead}güzel anıların bıraktığı sıcaklıkla başın sağ olsun; yanındayım.`,
+      `${nameLead}${flowerBit} ile huzur, metanet ve içten taziyelerimi iletiyorum.`,
+      `${nameLead}bu zor günde yalnız olmadığını bil; kalbim seninle.`,
+      `${nameLead}derin üzüntünü paylaşıyor, ihtiyacın olan her an yanında oluyorum.`,
+      `${nameLead}anısına duyduğum saygıyla ${flowerBit} eşliğinde başın sağ olsun.`,
+      `${nameLead}gözyaşlarının yerini zamanla dingin anıların almasını dilerim.`,
+      `${nameLead}sessiz bir sarılış gibi ${flowerBit} bırakıyorum kapına.`,
+      `${nameLead}acıların paylaşıldıkça hafiflediğine inanıyor, dualarımla yanındayım.`,
+      `${nameLead}bugün ve yarın omuz vermek için buradayım; saygılarımla.`,
+      `${nameLead}yüreğindeki sızıyı hafifletecek küçücük bir teselli olsun ${flowerBit}.`,
+      `${nameLead}bıraktığı izler hiç silinmeyecek; başın sağ olsun.`,
+      `${nameLead}en içten bağlılığım ve saygımla acını paylaşıyorum.`,
+      `${nameLead}hüzünlü gününde aklım ve kalbim hep seninle.`,
+      `${nameLead}sözlerin bittiği yerde ${flowerBit} anlatıyor sevgimi.`,
+      `${nameLead}sana ve ailene sabır, ferahlık diliyorum.`,
+      `${nameLead}kalbimden geçen en duru taziyelerle yanındayım.`,
+      `${nameLead}unutulmayacak bir değerin hatırası önünde saygıyla eğiliyorum.`,
+    ],
+    Özür: [
+      `${nameLead}seni üzdüğüm için içim gerçekten sızlıyor; ${flowerBit} ile tüm samimiyetimle özür dilerim.`,
+      `${nameLead}gönlünü kırdıysam keşke geri alabilsem; affına sığınıyorum.`,
+      `${nameLead}değerin benim için o kadar büyük ki yaptığım hata içimi yakıyor.`,
+      `${nameLead}aramızdaki o sıcak bağı yeniden kurmak için ${flowerBit} seçtim.`,
+      `${nameLead}sözlerimle incittiysem kalbimden gelen bir özür kabul et.`,
+      `${nameLead}senin gülüşün benim için her şeyden kıymetli; çok üzgünüm.`,
+      `${nameLead}mahcubiyetimi ${flowerBit} ile bırakıyor, anlayışını diliyorum.`,
+      `${nameLead}birlikte biriktirdiğimiz güzel günler hatırına özür dilerim.`,
+      `${nameLead}kırgınlığımızın tek bir an bile uzamasını istemiyorum; affet beni.`,
+      `${nameLead}hatamı yürekten kabul ediyor, gönlünü almak istiyorum.`,
+      `${nameLead}seni üzmek en son isteyeceğim şeydi; ${flowerBit} ile özür dilerim.`,
+      `${nameLead}kalbindeki sızıyı dindirecek samimi bir sarılış niyetiyle buradayım.`,
+      `${nameLead}aramızdaki huzur benim için her şey; içtenlikle özür dilerim.`,
+      `${nameLead}dikkatsizliğimin bedelini yüreğimde hissediyorum, affına sığınırım.`,
+      `${nameLead}yeniden gözlerinin içine bakıp gülümseyebilmek için özür dilerim.`,
+      `${nameLead}${flowerBit} pişmanlığımın değil, seni ne kadar sevdiğimin işareti.`,
+      `${nameLead}kırdığım yerden sevgiyle onarmak isterim; çok üzgünüm.`,
+      `${nameLead}tüm içtenliğimle özür diliyor, kalbini ferahlatmayı umuyorum.`,
+      `${nameLead}seni kaybetme ihtimali bile beni üzüyor; lütfen affet.`,
+      `${nameLead}en derin samimiyetimle gönlünü almaya geldim.`,
+    ],
+    'Doğum Günü': [
+      `${nameLead}iyi ki doğdun, iyi ki hayatımı ısıtan o güzel varlığınla varsın!`,
+      `${nameLead}yeni yaşında kalbinden geçen her dilek sevgiyle gerçek olsun!`,
+      `${nameLead}varlığın bana hep güven ve neşe veriyor; nice mutlu yaşlara!`,
+      `${nameLead}${flowerBit} kadar içten, senin kadar güzel bir yıl dilerim!`,
+      `${nameLead}gözlerindeki ışık hiç sönmesin; doğum günün kutlu olsun!`,
+      `${nameLead}seninle geçen her an ayrı bir armağan; iyi ki varsın!`,
+      `${nameLead}yeni yaşın yüreğine ferahlık, yüzüne kocaman bir gülümseme getirsin!`,
+      `${nameLead}hayatıma kattığın tüm güzellikler için minnettarım; iyi ki doğdun!`,
+      `${nameLead}bugün senin için kalbimden taşan en sıcak dilekleri gönderiyorum!`,
+      `${nameLead}emeklerin ve sevginle büyüttüğün her şey sana geri dönsün!`,
+      `${nameLead}yeni yaşında umudun hiç eksilmesin, hep sevgiyle sarıl!`,
+      `${nameLead}senin gibi içten bir insana rastlamak en büyük şans; mutlu yıllar!`,
+      `${nameLead}her yeni günün kalbini biraz daha ısıtsın; iyi ki doğdun!`,
+      `${nameLead}${flowerBit} eşliğinde sana kocaman, sımsıkı bir sarılış yolluyorum!`,
+      `${nameLead}hayatın en güzel sayfalarını birlikte okumak dileğiyle!`,
+      `${nameLead}yüreğinin güzelliği ömrünün tamamına yayılsın!`,
+      `${nameLead}iyi ki benimlesin; yeni yaşın sana sağlık ve huzur getirsin!`,
+      `${nameLead}bugün seni ne kadar sevdiğimi bir kez daha hatırlatmak istedim!`,
+      `${nameLead}dilediğin tüm hayallerin kapını sevgiyle çalacağı bir yıl olsun!`,
+      `${nameLead}kalbimdeki en özel yerde duruyorsun; nice güzel yaşlara!`,
+    ],
+  };
+
+  const emotionalPoolsByTone: Record<string, string[]> = {
+    Şiirsel: [
+      `${nameLead}${flowerBit} kalbimden sana uzanan sessiz, derin bir sevgi cümlesi.`,
+      `${nameLead}zamanın içinde ${flowerBit} ile en içten izimi bırakıyorum.`,
+      `${nameLead}sözcüklerin yetmediği yerde yüreğim ${flowerBit} ile konuşuyor.`,
+      `${nameLead}seni düşünürken içimde açan en narin çiçek bu buket.`,
+      `${nameLead}günün sessizliğinde kalbimin sana en yakın haliyle yanındayım.`,
+      `${nameLead}her yaprağında sana duyduğum derin sevgiyi taşıyan bir selam.`,
+      `${nameLead}içimdeki en duru şükranla ${flowerBit} seçtim senin için.`,
+      `${nameLead}mesafelerin ötesinde kalbim hep seninle atıyor.`,
+      `${nameLead}ruhuma iyi gelen varlığın için en zarif teşekkürüm bu.`,
+      `${nameLead}gönlünden geçen tüm güzellikler çiçek açsın diye yanındayım.`,
+      `${nameLead}zarafetinle aydınlanan günlere kalbimden bir ışık bırakıyorum.`,
+      `${nameLead}en sade, en gerçek duygularımla sana dokunmak istedim.`,
+      `${nameLead}hatıralarımızın en sıcak yerinde ${flowerBit} ile duruyorum.`,
+      `${nameLead}içtenliğimin en kırılgan, en güzel haliyle seninleyim.`,
+      `${nameLead}umudun ve sevginin kesiştiği yerde kalbim hep yanında.`,
+      `${nameLead}bir bakışınla ferahlayan gönlüme ${flowerBit} eşlik etsin.`,
+      `${nameLead}seni sevmek, hayatın en dingin şiirlerinden biri.`,
+      `${nameLead}gönlüne huzur, yüzüne yumuşak bir tebessüm bırakıyorum.`,
+      `${nameLead}en derin bağlılığımla bu buketi kalbine emanet ediyorum.`,
+      `${nameLead}bugün de kalbimden geçen ilk isim sensin.`,
+    ],
+    Resmi: [
+      `${recipientName ? `Sayın ${recipientName}, d` : 'D'}uyduğum derin saygı ve içten dileklerle yanınızdayım.`,
+      `${recipientName ? `Sayın ${recipientName}, d` : 'D'}eğerli varlığınız için en samimi teşekkürlerimi sunarım.`,
+      `${recipientName ? `Sayın ${recipientName}, y` : 'Y'}üreğimden gelen en içten iyi dileklerle bu aranjmanı iletirim.`,
+      `${recipientName ? `Sayın ${recipientName}, s` : 'S'}aygı ve muhabbetlerimle her daim yanınızda olduğumu belirtirim.`,
+      `${recipientName ? `Sayın ${recipientName}, b` : 'B'}u özel anı en içten duygularımla paylaşırım.`,
+      `${recipientName ? `Sayın ${recipientName}, e` : 'E'}meklerinize duyduğum derin takdirle tebriklerimi sunarım.`,
+      `${recipientName ? `Sayın ${recipientName}, s` : 'S'}ağlık, huzur ve esenlik dileklerimle yanınızdayım.`,
+      `${recipientName ? `Sayın ${recipientName}, g` : 'G'}önülden gelen saygılarımla bu jesti kabul buyurmanızı dilerim.`,
+      `${recipientName ? `Sayın ${recipientName}, b` : 'B'}irlikteliğimizin bıraktığı değer için en içten dileklerimle.`,
+      `${recipientName ? `Sayın ${recipientName}, h` : 'H'}er daim en iyi temennilerimle yanınızdayım.`,
+    ],
+    Samimi: [
+      `${nameLead}senin için kalbimden geçen en sıcak sevgi ve minnetle yanındayım!`,
+      `${nameLead}varlığın bana hep güç veriyor; ${flowerBit} ile kocaman sarılıyorum!`,
+      `${nameLead}bugün seni ne kadar sevdiğimi ve önemsediğimi bir kez daha bil istedim!`,
+      `${nameLead}gülümsemen içimi ısıtıyor; ${flowerBit} ile hep yanındayım!`,
+      `${nameLead}emeğin, şefkatin ve kalbin için kelimelere sığmayan bir teşekkürle!`,
+      `${nameLead}iyi ki varsın; ${flowerBit} kalbimden sana uzanan en içten bağ!`,
+      `${nameLead}her koşulda yüreğim seninle; güzel günlerin hep sürsün!`,
+      `${nameLead}seninle her şey daha anlamlı; ${flowerBit} ile sevgilerimle!`,
+      `${nameLead}içimdeki en gerçek sevgiyle bu buketi sana hazırladım!`,
+      `${nameLead}omuz omuza, kalp kalbe; her an yanında olduğumu bil!`,
+      `${nameLead}yüzündeki o huzur hiç eksilmesin; tüm kalbimle yanındayım!`,
+      `${nameLead}bana öğrettiğin her şey için minnetle, sımsıkı sarılıyorum!`,
+      `${nameLead}bugünkü sevincine yüreğimin en derin yerinden ortak oluyorum!`,
+      `${nameLead}senin mutluluğun benim de en büyük sevincim; iyi ki varsın!`,
+      `${nameLead}kalbimden taşan en samimi dileklerle ${flowerBit} gönderiyorum!`,
+      `${nameLead}ne zaman ihtiyacın olursa ilk yanında olacak kişi benim!`,
+      `${nameLead}sevginle büyüttüğün her güzellik için sonsuz teşekkürler!`,
+      `${nameLead}bugün de aklım, dualarım ve sevgim seninle!`,
+      `${nameLead}içtenliğimin en sıcak haliyle yanındayım; hiç merak etme!`,
+      `${nameLead}seni sevmek ve yanında durmak en güzel alışkanlığım!`,
+    ],
+  };
+
+  const rawEmotionalPool =
+    emotionalPoolsByPurpose[purpose] ||
+    emotionalPoolsByTone[tone] ||
+    emotionalPoolsByTone.Samimi;
+
+  const emotionalCandidates = rawEmotionalPool.map((line) => {
+    const formatted = capitalizeFirstTr(line);
+    return note ? `${formatted}\n\n${note}` : formatted;
+  });
+
+  const normalizedCurrent = text.trim().toLocaleLowerCase('tr-TR');
+  const freshEmotional = emotionalCandidates.filter(
+    (c) => c.trim().toLocaleLowerCase('tr-TR') !== normalizedCurrent,
+  );
+  const poolToPick = freshEmotional.length > 0 ? freshEmotional : emotionalCandidates;
+  const emotional = poolToPick[Math.floor(Math.random() * poolToPick.length)].trim();
 
   return {
     text: emotional,
     historyEntry: { action: 'more_emotional', text: emotional, createdAt: now },
   };
-}
+}  
 
 /** AI görselinin hâlâ güncel olup olmadığını anlamak için buket parmak izi. */
 export function bouquetVisualKey(preview: CuratedBouquetPreview): string {
@@ -1244,6 +1439,38 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
     new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), ms)),
   ]);
 }
+type EdgeGreetingCardPayload = { text: string };
+type EdgeBouquetImagePayload = { url: string };
+
+function parseGreetingCardPayload(data: unknown): EdgeGreetingCardPayload | null {
+  if (!data || typeof data !== 'object') return null;
+  const raw = (data as Record<string, unknown>).text;
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.replace(/(\b[^.!?]+[.!?])\s*\1+/gi, '$1').trim();
+  return cleaned ? { text: cleaned } : null;
+}
+
+function parseBouquetImagePayload(data: unknown): EdgeBouquetImagePayload | null {
+  if (!data || typeof data !== 'object') return null;
+  const raw = (data as Record<string, unknown>).url;
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return /^https:\/\//i.test(trimmed) ? { url: trimmed } : null;
+}
+
+export function buildCartIdempotencyKey(
+  intent: MeaningfulBouquetIntent,
+  preview: CuratedBouquetPreview,
+  cardNote: string,
+  aiGeneratedImageUrl: string | null,
+): string {
+  return JSON.stringify({
+    curation: intentCurationKey(intent),
+    visual: bouquetVisualKey(preview),
+    cardNote: cardNote.trim(),
+    aiImage: (aiGeneratedImageUrl || '').trim() || null,
+  });
+}
 
 async function invokeBouquetImageFunction(body: Record<string, string>): Promise<AiBouquetImageResult> {
   try {
@@ -1252,11 +1479,11 @@ async function invokeBouquetImageFunction(body: Record<string, string>): Promise
       AI_IMAGE_TIMEOUT_MS,
     );
     if (error) return { url: null, error: error.message || 'invoke_failed' };
-    const url = typeof data?.url === 'string' ? data.url.trim() : '';
-    if (!/^https:\/\//i.test(url)) {
-      return { url: null, error: typeof data?.error === 'string' ? data.error : 'no_url' };
-    }
-    return { url, error: null };
+  const parsed = parseBouquetImagePayload(data);
+  if (!parsed) {
+    return { url: null, error: typeof data?.error === 'string' ? data.error : 'no_url' };
+  }
+  return { url: parsed.url, error: null };
   } catch (err) {
     return { url: null, error: err instanceof Error ? err.message : 'unexpected_error' };
   }
@@ -1342,6 +1569,7 @@ export function buildCartProductFromPreview(
   }));
 
   const aiImage = (aiGeneratedImageUrl || '').trim() || null;
+  const idempotencyKey = buildCartIdempotencyKey(intent, preview, cardNote, aiImage);
   const firstImage = aiImage ?? items.find((item) => item.imageUrl)?.imageUrl ?? '';
 
   const bouquetName =
@@ -1376,7 +1604,7 @@ export function buildCartProductFromPreview(
   };
 
   return {
-    id: `meaningful-${Date.now()}`,
+    id: `meaningful-${promptSeed(idempotencyKey)}`,
     name: bouquetName,
     slug: `meaningful-bouquet-${Date.now()}`,
     categoryId: 'custom',
@@ -1480,14 +1708,140 @@ export async function resolveGreetingCardText(params: {
       }),
       CARD_AI_TIMEOUT_MS,
     );
-    const text = typeof data?.text === 'string' ? data.text.trim() : '';
-    if (!error && text) {
-      return { text, source: 'gemini', notice: null };
+    const parsed = parseGreetingCardPayload(data);
+    if (!error && parsed) {
+      return { text: parsed.text, source: 'gemini', notice: null };
     }
-    console.warn('[AI Card] Edge function kart döndürmedi, yerel taslak kullanıldı:', error?.message || data?.error || 'empty');
+    const errDetail =
+      data && typeof data === 'object' && typeof (data as Record<string, unknown>).error === 'string'
+        ? (data as Record<string, unknown>).error
+        : 'empty_or_invalid_payload';
+    console.warn('[AI Card] Edge function kart döndürmedi, yerel taslak kullanıldı:', error?.message || errDetail);
   } catch (err) {
     console.warn('[AI Card] Edge function çağrısı başarısız, yerel taslak kullanıldı:', err);
   }
   return { text: local, source: 'local', notice: null };
 }
 
+export type GreetingCardBackdrop = {
+  id: string;
+  label: string;
+  cssBackground: string;
+  borderColor: string;
+  textColor: string;
+  imagePrompt: string;
+  source: 'agent-local' | 'agent-ai';
+  imageUrl?: string | null;
+};
+
+export type GreetingCardBackdropOption = {
+  id: string;
+  mode: 'preset' | 'ai';
+  label: string;
+  cssBackground: string;
+  borderColor: string;
+  textColor: string;
+  imagePrompt: string;
+  imageUrl?: string | null;
+};
+
+export function resolveGreetingCardBackdrop(params: {
+  intent: MeaningfulBouquetIntent;
+  preview: CuratedBouquetPreview;
+  cardText: string;
+}): GreetingCardBackdrop {
+  const { intent, preview } = params;
+  const purpose = intent.purpose || 'Sadece İçten Kutlama';
+  const tone = intent.cardTone || 'Samimi';
+  const flowerNames = preview.picks.map((p) => p.flower.name).join(', ') || 'mixed flowers';
+
+  if (purpose === 'Cenaze') {
+    return {
+      id: 'backdrop-mourning',
+      label: 'Sade & Saygılı Kartlık',
+      cssBackground: 'linear-gradient(135deg, #f3f4f6 0%, #e5e7eb 100%)',
+      borderColor: '#d1d5db',
+      textColor: '#1f2937',
+      imagePrompt: `Minimalist fine-art greeting card background, soft mist grey paper texture, subtle ${flowerNames} line art, calm studio lighting, no text`,
+      source: 'agent-local',
+    };
+  }
+
+  if (purpose === 'Özür') {
+    return {
+      id: 'backdrop-apology',
+      label: 'Pudra & Yumuşak Kartlık',
+      cssBackground: 'linear-gradient(135deg, #fdf2f8 0%, #fce7f3 100%)',
+      borderColor: '#fbcfe8',
+      textColor: '#831843',
+      imagePrompt: `Soft blush pink cotton paper greeting card background, delicate watercolor ${flowerNames}, gentle lighting, no text`,
+      source: 'agent-local',
+    };
+  }
+
+  if (tone === 'Resmi') {
+    return {
+      id: 'backdrop-formal',
+      label: 'Krem & Altın Çerçeve',
+      cssBackground: 'linear-gradient(135deg, #fafaf9 0%, #f5f5f4 100%)',
+      borderColor: '#d6d3d1',
+      textColor: '#292524',
+      imagePrompt: `Elegant ivory stationery background with faint botanical ${flowerNames} border, clean editorial look, no text`,
+      source: 'agent-local',
+    };
+  }
+
+  if (purpose === 'Doğum Günü' || intent.seasonalCharacter === 'Yaz İnsanı') {
+    return {
+      id: 'backdrop-celebration',
+      label: 'Gün Işığı & Botanik',
+      cssBackground: 'linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)',
+      borderColor: '#fde68a',
+      textColor: '#78350f',
+      imagePrompt: `Warm sunlit cream greeting card backdrop with soft watercolor ${flowerNames}, airy aesthetic, no text`,
+      source: 'agent-local',
+    };
+  }
+
+  return {
+    id: 'backdrop-default',
+    label: 'Doğal Ketendoku',
+    cssBackground: 'linear-gradient(135deg, #faf8f5 0%, #f3efe8 100%)',
+    borderColor: '#e7e5e4',
+    textColor: '#292524',
+    imagePrompt: `Subtle linen paper greeting card texture with soft ${flowerNames} corner accents, no text`,
+    source: 'agent-local',
+  };
+}
+
+export function getGreetingCardBackdropOptions(params: {
+  intent: MeaningfulBouquetIntent;
+  preview: CuratedBouquetPreview;
+  cardText: string;
+}): GreetingCardBackdropOption[] {
+  const base = resolveGreetingCardBackdrop(params);
+  const flowerNames = params.preview.picks.map((p) => p.flower.name).join(', ') || 'mixed flowers';
+
+  return [
+    {
+      id: 'preset-agent',
+      mode: 'preset',
+      label: `Hazır Doku (${base.label})`,
+      cssBackground: base.cssBackground,
+      borderColor: base.borderColor,
+      textColor: base.textColor,
+      imagePrompt: base.imagePrompt,
+      imageUrl: null,
+    },
+    {
+      id: 'ai-agent',
+      mode: 'ai',
+      label: 'AI Görsel Arka Plan',
+      cssBackground: 'linear-gradient(135deg, #f8fafc 0%, #eef2ff 100%)',
+      borderColor: '#c7d2fe',
+      textColor: '#1e1b4b',
+      imagePrompt: `${base.imagePrompt}, soft watercolor ${flowerNames}, subtle center space for greeting note, no text`,
+      imageUrl: null,
+    },
+  ];
+}

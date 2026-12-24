@@ -175,13 +175,26 @@ function App() {
       const orderId = insertedOrder.id.toString();
 
       if (orderData.items && orderData.items.length > 0) {
-        const itemsToInsert = orderData.items.map((item: any) => ({
-          order_id: orderId,
-          product_id: String(item.product?.id || item.product_id || item.id),
-          product_name: item.product?.name || item.product_name || 'Çiçek Ürünü',
-          quantity: item.quantity || 1,
-          unit_price: item.product?.price || item.unit_price || item.price || 0,
-        }));
+        const itemsToInsert = orderData.items.map((item: any) => {
+          const isCustom = Boolean(
+            item.isCustomBouquet || item.product?.isCustomBouquet,
+          );
+          const details =
+            item.customBouquetDetails || item.product?.customBouquetDetails || null;
+          return {
+            order_id: orderId,
+            // Özel buketin id'si (meaningful-/custom-...) products tablosunda yok;
+            // FK ihlali olmasın diye null yazılır, içerik jsonb alanında durur.
+            product_id: isCustom
+              ? null
+              : String(item.product?.id || item.product_id || item.id),
+            product_name: item.product?.name || item.product_name || 'Çiçek Ürünü',
+            quantity: item.quantity || 1,
+            unit_price: item.product?.price || item.unit_price || item.price || 0,
+            is_custom_bouquet: isCustom,
+            custom_bouquet_details: isCustom ? details : null,
+          };
+        });
 
         // Unit price doğrulama - çok büyük değerleri düzelt
         const normalizedItems = itemsToInsert.map((item: any) => {
@@ -198,9 +211,14 @@ function App() {
 
         if (itemsError) {
           console.error('ORDER_ITEMS HATASI:', itemsError);
+          alert(
+            'Siparişiniz alındı ancak ürün detayları kaydedilemedi. Lütfen mağaza ile iletişime geçin. Sipariş no: ' +
+              orderId,
+          );
         }
 
         for (const item of orderData.items) {
+          if (item.isCustomBouquet || item.product?.isCustomBouquet) continue; // özel buket products tablosunda yok
           try {
             const productId = String(item.product?.id || item.product_id || item.id);
             const buyQty = item.quantity || 1;
@@ -289,7 +307,9 @@ function App() {
             product_id,
             product_name,
             quantity,
-            unit_price
+            unit_price,
+            is_custom_bouquet,
+            custom_bouquet_details
           )
         `)
         .eq('user_id', user.id)
@@ -327,7 +347,9 @@ function App() {
             note: ord.note,
             tracking_number: ord.tracking_number || undefined,
             items: ord.order_items ? ord.order_items.map((item: any) => {
-              const foundProduct = products.find((p) => String(p.id) === String(item.product_id));
+              const foundProduct = item.is_custom_bouquet
+                ? undefined
+                : products.find((p) => String(p.id) === String(item.product_id));
               const fallbackProduct = {
                 id: item.product_id,
                 name: item.product_name || 'Ürün Detayı',
@@ -336,12 +358,29 @@ function App() {
                 slug: 'urun',
                 categoryId: '',
                 description: '',
+                ...(item.is_custom_bouquet
+                  ? {
+                      isCustomBouquet: true,
+                      customBouquetDetails: item.custom_bouquet_details,
+                      images: item.custom_bouquet_details?.aiGeneratedImageUrl
+                        ? [item.custom_bouquet_details.aiGeneratedImageUrl]
+                        : item.custom_bouquet_details?.items?.find((i: any) => i.imageUrl)?.imageUrl
+                          ? [item.custom_bouquet_details.items.find((i: any) => i.imageUrl).imageUrl]
+                          : [],
+                    }
+                  : {}),
               };
 
               return {
                 product: (foundProduct || fallbackProduct) as any,
                 quantity: item.quantity,
                 price: item.unit_price,
+                ...(item.is_custom_bouquet
+                  ? {
+                      isCustomBouquet: true,
+                      customBouquetDetails: item.custom_bouquet_details,
+                    }
+                  : {}),
               };
             }) : [],
           } as any;

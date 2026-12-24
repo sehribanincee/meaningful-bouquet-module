@@ -29,6 +29,7 @@ import type {
   GreetingCardHistoryEntry,
   Product,
 } from '../types';
+import type { StemFlowerDB } from '../services/customBouquetService';
 import {
   PURPOSE_OPTIONS,
   RECIPIENT_OPTIONS,
@@ -47,6 +48,7 @@ import {
   loadMeaningfulInventory,
   curateBouquetFromInventory,
   withWrapperVaseSelection,
+  withManualStemPicks,
   intentCurationKey,
   resolveGreetingCardText,
   buildCartProductFromPreview,
@@ -54,6 +56,8 @@ import {
   bouquetVisualKey,
   buildBouquetImagePrompt,
   generateAIWithPrompt,
+  getGreetingCardBackdropOptions,
+  type GreetingCardBackdropOption,
   type MeaningfulInventoryBundle,
   type CuratedBouquetPreview,
   type MeaningfulFlowStep,
@@ -125,6 +129,10 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
   const [selectedWrapperId, setSelectedWrapperId] = useState<string | null | undefined>(undefined);
   const [selectedVaseId, setSelectedVaseId] = useState<string | null | undefined>(undefined);
   const previewKeyRef = useRef<string | null>(null);
+  const [manualPicks, setManualPicks] = useState<CuratedBouquetPreview['picks'] | null>(null);
+  const [backdropMode, setBackdropMode] = useState<'preset' | 'ai'>('preset');
+  const [aiBackdropUrl, setAiBackdropUrl] = useState<string | null>(null);
+  const [backdropBusy, setBackdropBusy] = useState(false);
   const [aiVisual, setAiVisual] = useState<AiVisualState>({ status: 'idle' });
   const aiRequestRef = useRef(0);
   const cardRequestRef = useRef(0);
@@ -210,6 +218,7 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
     const result = curateBouquetFromInventory(intent, inventory);
     previewKeyRef.current = key;
     setPreview(result);
+    setManualPicks(null);
     setSelectedWrapperId(undefined);
     setSelectedVaseId(undefined);
   }, [open, step, intent, inventory, invError]);
@@ -308,7 +317,7 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
     });
     if (requestId !== cardRequestRef.current) return;
     setCardBusy(false);
-    if (cardRev.current !== revAtStart || cardModeRef.current !== 'ai') return;
+    if (cardRev.current !== revAtStart) return;
     if (!result.text.trim()) {
       return;
     }
@@ -330,6 +339,51 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
     () => (preview ? withWrapperVaseSelection(preview, activeWrapper, activeVase) : null),
     [preview, activeWrapper, activeVase],
   );
+  const effectivePreview = useMemo(() => {
+    if (!preview) return null;
+    const base = withWrapperVaseSelection(preview, activeWrapper, activeVase);
+    return manualPicks ? withManualStemPicks(base, manualPicks) : base;
+  }, [preview, activeWrapper, activeVase, manualPicks]);
+  const backdropOptions: GreetingCardBackdropOption[] = useMemo(
+    () => (effectivePreview ? getGreetingCardBackdropOptions({ intent, preview: effectivePreview, cardText }) : []),
+    [intent, effectivePreview, cardText],
+  );
+  const activeBackdrop = backdropOptions.find((o) => o.mode === backdropMode) ?? backdropOptions[0];
+  const aiBackdropOption = backdropOptions.find((o) => o.mode === 'ai');
+  const useAiBackdropImage = backdropMode === 'ai' && !!aiBackdropUrl;
+
+  const handleGenerateCardBackdrop = async () => {
+    if (!aiBackdropOption || backdropBusy) return;
+    setBackdropBusy(true);
+    const { url } = await generateAIWithPrompt(aiBackdropOption.imagePrompt, 'card-backdrop');
+    setBackdropBusy(false);
+    if (url) {
+      setAiBackdropUrl(url);
+      setBackdropMode('ai');
+    }
+  };
+
+  const handleAdjustStem = (flower: StemFlowerDB, delta: number) => {
+    if (!preview) return;
+    const current = [...(manualPicks ?? preview.picks)];
+    const idx = current.findIndex((p) => p.flower.id === flower.id);
+    const maxStock = Math.max(0, Number(flower.stock) || 0);
+    if (idx >= 0) {
+      const nextQty = Math.min(maxStock, current[idx].quantity + delta);
+      if (nextQty <= 0) current.splice(idx, 1);
+      else current[idx] = { ...current[idx], quantity: nextQty };
+    } else if (delta > 0 && maxStock > 0) {
+      current.push({
+        flower,
+        quantity: 1,
+        meaningHint: `${flower.name}: manuel eklendi`,
+        imageUrl: (flower.image_url || '').trim() || null,
+        unitPrice: Number(flower.price) || 0,
+      });
+    }
+    setManualPicks(current);
+  };
+
   const visualKey = useMemo(() => (cartPreview ? bouquetVisualKey(cartPreview) : null), [cartPreview]);
   const aiImageUrl =
     aiVisual.status === 'ready' && aiVisual.key === visualKey ? aiVisual.url : null;
@@ -349,8 +403,9 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
   };
 
   const handleAddToCart = () => {
-    if (!preview || !canAddPreviewToCart(preview)) return;
-    const customPreview = withWrapperVaseSelection(preview, activeWrapper, activeVase);
+    const basePreview = effectivePreview ?? preview;
+    if (!basePreview || !canAddPreviewToCart(basePreview)) return;
+    const customPreview = withWrapperVaseSelection(basePreview, activeWrapper, activeVase);
     const product = buildCartProductFromPreview(intent, customPreview, cardText, cardHistory, aiImageUrl);
     onAddToCart(product, 1);
     setAddedFlash(true);
@@ -724,7 +779,7 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
               )}
               <p className="text-xs text-sand-500 mb-3">{preview.match.notes}</p>
               <ArrangementPreview
-                preview={preview}
+              preview={effectivePreview ?? preview}
                 visual={
                   aiVisual.status === 'loading' ? (
                     <AiVisualSkeleton />
@@ -733,6 +788,48 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
                   ) : null
                 }
               />
+{effectivePreview && (
+                <div className="mb-4 rounded-2xl border border-sand-200 bg-white p-3 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-semibold text-sand-800">Çiçekleri düzenle</p>
+                    {manualPicks && (
+                      <button type="button" onClick={() => setManualPicks(null)} className="text-xs text-brand-700 hover:underline">
+                        Öneriye dön
+                      </button>
+                    )}
+                  </div>
+                  {effectivePreview.picks.map((pick) => {
+                    const maxStock = Number(pick.flower.stock) || 0;
+                    return (
+                      <div key={pick.flower.id} className="flex items-center justify-between gap-2 text-xs py-1 border-t border-sand-100">
+                        <span className="font-medium text-sand-800 truncate">{pick.flower.name} (₺{pick.unitPrice})</span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button type="button" onClick={() => handleAdjustStem(pick.flower, -1)} className="w-6 h-6 rounded-lg border border-sand-200">-</button>
+                          <span className="w-5 text-center font-semibold">{pick.quantity}</span>
+                          <button type="button" disabled={pick.quantity >= maxStock} onClick={() => handleAdjustStem(pick.flower, 1)} className="w-6 h-6 rounded-lg border border-sand-200 disabled:opacity-40">+</button>
+                          <button type="button" onClick={() => handleAdjustStem(pick.flower, -pick.quantity)} className="px-2 h-6 rounded-lg text-[11px] text-red-600">Kaldır</button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {inventory && inventory.stems.length > 0 && (
+                    <select
+                      className="w-full rounded-xl border border-sand-200 bg-sand-50 px-2.5 py-1.5 text-xs"
+                      value=""
+                      onChange={(e) => {
+                        const stem = inventory.stems.find((s) => s.id === e.target.value);
+                        if (stem) handleAdjustStem(stem, 1);
+                      }}
+                    >
+                      <option value="">+ Stoktan çiçek ekle…</option>
+                      {inventory.stems.map((s) => (
+                        <option key={s.id} value={s.id}>{s.name} (stok: {s.stock}, ₺{Number(s.price || 0).toFixed(0)})</option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              )}
+
               <AiVisualControls
                 state={aiVisual}
                 currentKey={visualKey}
@@ -792,9 +889,9 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
                 </div>
 
                 <div className="pt-1 border-t border-sand-200 flex items-center justify-between">
-                  <span className="text-xs">Sap: {preview.totalStems} (min. 3)</span>
+                  <span className="text-xs">Sap: {effectivePreview?.totalStems ?? preview.totalStems}(min. 3)</span>
                   <span className="font-bold text-sand-900 text-base">
-                    Toplam: ₺{activeGrandTotal.toFixed(0)}
+                  Toplam: ₺{(effectivePreview?.grandTotal ?? preview.grandTotal).toFixed(0)}
                   </span>
                 </div>
               </div>
@@ -859,6 +956,10 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
               )}
               <textarea
                 className="w-full rounded-2xl border border-sand-200 px-3 py-2 text-sm min-h-[110px]"
+                style={{
+                  borderColor: activeBackdrop?.borderColor,
+                  color: activeBackdrop?.textColor,
+                }}
                 placeholder={
                   cardMode === 'user'
                     ? 'Kartını buraya yaz'
@@ -867,7 +968,7 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
                 value={cardText}
                 onChange={(e) => rememberCardEdit(e.target.value)}
               />
-              {cardMode === 'ai' && (
+              
                 <div className="flex flex-wrap gap-2 mt-2">
                   <button
                     type="button"
@@ -894,11 +995,10 @@ export default function MeaningfulBouquetDrawer({ open, onClose, onAddToCart }: 
                     <RefreshCw className="w-3.5 h-3.5" /> {cardBusy ? 'Yazılıyor…' : 'Tekrar üret'}
                   </button>
                 </div>
-              )}
-
+                
               <button
                 type="button"
-                disabled={!canAddPreviewToCart(preview) || addedFlash}
+                disabled={!canAddPreviewToCart(effectivePreview ?? preview) || addedFlash}
                 onClick={handleAddToCart}
                 className="mt-4 w-full py-3.5 rounded-2xl bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white font-bold flex items-center justify-center gap-2"
               >
